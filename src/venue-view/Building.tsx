@@ -121,7 +121,8 @@ const POSTER_ROD_CAP_L_M = 0.05;
 const POSTER_ROD_COLOR = "#4a3423"; // dark wood, placeholder
 const POSTER_T_M = 0.02;
 const POSTER_LINE_W_M = 0.006;
-const POSTER_LOGO_SRC = "/maps/agf-2026/logo.png";
+const POSTER_LOGO_SRC = "/maps/agf-2026/banner/agf-2026-logo.webp";
+const POSTER_SHAYA_SRC = "/maps/agf-2026/banner/shaya-ld.webp";
 /** User sketch #7: square flat panel on the box front; offset and colour are placeholders. */
 // User: attached to the striped face (no gap) and clearly standing proud of it; the slab has no back face, so nothing is coplanar to fight.
 const ENTRANCE_PANEL_OFFSET_M = 0;
@@ -959,7 +960,7 @@ export const Building = ({ data, mode }: Props) => {
         const rmat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, metalness: 0.28, roughness: 0.55, side: THREE.DoubleSide });
         out.set("prismRim", { mats: [rmat, rmat, rmat, rmat, rmat, rmat], tex: rtex, back: rtex, y0: 0, geo: rgeo });
         // User: a banner hung from the ceiling on fishing line, a little in front (hall side) of the non-metal gap between the two prisms,
-        // like the reference photo. Content is a placeholder AGF 2026 banner built from the app's own logo and dates; text and logo are one texture.
+        // like the reference photo. Logo, Shaya and text are composited into one face texture.
         {
           const zb = zf - ENTRANCE_PRISM_DEPTH_M;
           const yLo = cut + (Math.min(...ENTRANCE_PRISM_ROWS) + 1) * row;
@@ -978,41 +979,99 @@ export const Building = ({ data, mode }: Props) => {
           const ptex = new THREE.CanvasTexture(c);
           ptex.colorSpace = THREE.SRGBColorSpace;
           ptex.anisotropy = 16;
-          const draw = (logo?: HTMLImageElement) => {
-            const bg = g.createLinearGradient(0, 0, PXW, PXH);
-            bg.addColorStop(0, "#1b2a6b");
-            bg.addColorStop(1, "#3a1f6e");
+          // Face follows the official AGF 2026 poster (agfkorea.com/event?idx=1): pastel pink/mint/lavender arcs with
+          // diagonal pink and yellow bands, the colour logo top-left, Shaya in the middle, heavy near-black type.
+          const art: { logo?: HTMLImageElement; shaya?: HTMLImageElement } = {};
+          const draw = () => {
+            const W = PXW;
+            const Hh = PXH;
+            const bg = g.createLinearGradient(0, 0, W * 0.3, Hh);
+            bg.addColorStop(0, "#fef5f8");
+            bg.addColorStop(0.5, "#f8d3e3");
+            bg.addColorStop(1, "#d1d4e7");
             g.fillStyle = bg;
-            g.fillRect(0, 0, PXW, PXH);
-            const pad = PXH * 0.12;
-            let tx = pad;
-            if (logo) {
-              const lh = PXH - 2 * pad;
-              const lw = (logo.width / logo.height) * lh;
-              g.fillStyle = "#ffffff";
-              g.fillRect(pad * 0.6, pad * 0.6, lw + pad * 0.8, lh + pad * 0.8);
-              g.drawImage(logo, pad, pad, lw, lh);
-              tx = pad * 2 + lw + pad * 0.6;
+            g.fillRect(0, 0, W, Hh);
+            const arc = (x: number, y: number, r: number, c0: string, c1: string) => {
+              const gr = g.createLinearGradient(x - r, y - r, x + r, y + r);
+              gr.addColorStop(0, c0);
+              gr.addColorStop(1, c1);
+              g.fillStyle = gr;
+              g.beginPath();
+              g.arc(x, y, r, 0, Math.PI * 2);
+              g.fill();
+            };
+            arc(W * 0.78, -Hh * 0.9, Hh * 1.45, "#fef5f8", "#f6c3da");
+            arc(-W * 0.05, Hh * 1.55, Hh * 1.05, "#bfe3e2", "#cfd2ea");
+            arc(W * 1.02, Hh * 1.3, Hh * 0.75, "#cfe3ef", "#d1d4e7");
+            const band = (x: number, w: number, color: string) => {
+              const k = Hh * 0.55;
+              g.fillStyle = color;
+              g.beginPath();
+              g.moveTo(x, Hh);
+              g.lineTo(x + w, Hh);
+              g.lineTo(x + w + k * 2, 0);
+              g.lineTo(x + k * 2, 0);
+              g.closePath();
+              g.fill();
+            };
+            band(W * 0.02, Hh * 0.05, "rgba(253, 228, 140, 0.85)");
+            band(W * 0.3, Hh * 0.1, "rgba(236, 120, 178, 0.45)");
+            band(W * 0.64, Hh * 0.04, "rgba(255, 255, 255, 0.7)");
+            band(W * 0.8, Hh * 0.08, "rgba(236, 120, 178, 0.35)");
+            g.strokeStyle = "rgba(255, 255, 255, 0.55)";
+            g.lineWidth = 2;
+            for (let i = 0; i < 14; i++) {
+              g.beginPath();
+              g.arc(W * 0.95, Hh * 2.1, Hh * (1.3 + i * 0.022), Math.PI * 1.05, Math.PI * 1.45);
+              g.stroke();
             }
-            // Shrink the text block to fit beside the logo when the banner is narrow.
-            const lines: [string, number, number][] = [["AGF 2026", 700, 0.26], ["2026.12.04 ~ 12.06", 600, 0.12], ["KINTEX 제1전시장 1-5홀", 500, 0.09]];
-            const fit = Math.min(1, ...lines.map(([t, w, s]) => ((g.font = `${w} ${PXH * s}px sans-serif`), (PXW - tx - pad) / g.measureText(t).width)));
-            g.fillStyle = "#ffffff";
+            const pad = Hh * 0.07;
+            if (art.shaya) {
+              // Crop at mid-thigh so her face reads at banner distance; the hair fans out behind the logo and dates.
+              const sh = Hh * 1.45;
+              const sw = (art.shaya.width / art.shaya.height) * sh;
+              g.drawImage(art.shaya, W * 0.49 - sw / 2, Hh * 0.03, sw, sh);
+            }
+            if (art.logo) {
+              const lh = Hh * 0.5;
+              const lw = (art.logo.width / art.logo.height) * lh;
+              g.drawImage(art.logo, pad, pad, lw, lh);
+            }
+            const ink = "#231815";
+            const font = (w: number, px: number) => `${w} ${px}px system-ui, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif`;
+            // A soft white rim keeps the right-hand dates legible where Shaya's hair runs under them.
+            const text = (t: string, x: number, y: number, maxW?: number) => {
+              g.strokeText(t, x, y, maxW);
+              g.fillText(t, x, y, maxW);
+            };
+            g.fillStyle = ink;
+            g.strokeStyle = "rgba(255, 255, 255, 0.85)";
+            g.lineJoin = "round";
+            g.lineWidth = Hh * 0.018;
             g.textBaseline = "alphabetic";
-            g.font = `700 ${PXH * 0.26 * fit}px sans-serif`;
-            g.fillText("AGF 2026", tx, PXH * 0.42);
-            g.fillStyle = "#ffd84a";
-            g.font = `600 ${PXH * 0.12 * fit}px sans-serif`;
-            g.fillText("2026.12.04 ~ 12.06", tx, PXH * 0.64);
-            g.fillStyle = "#dfe6ff";
-            g.font = `500 ${PXH * 0.09 * fit}px sans-serif`;
-            g.fillText("KINTEX 제1전시장 1-5홀", tx, PXH * 0.82);
+            g.textAlign = "left";
+            g.font = font(800, Hh * 0.062);
+            ["국내 최대", "애니메이션 X 게임", "공식 종합 이벤트"].forEach((t, i) => text(t, pad, Hh * (0.69 + i * 0.085), W * 0.27));
+            g.textAlign = "right";
+            const rx = W - pad;
+            g.font = font(900, Hh * 0.115);
+            text("2026.12.04 ~ 12.06", rx, Hh * 0.62, W * 0.36);
+            g.font = font(900, Hh * 0.13);
+            text("KINTEX", rx, Hh * 0.8);
+            g.font = font(700, Hh * 0.065);
+            text("제1전시장 1-5홀", rx, Hh * 0.9);
+            g.textAlign = "left";
             ptex.needsUpdate = true;
           };
           draw();
-          const img = new Image();
-          img.onload = () => draw(img);
-          img.src = POSTER_LOGO_SRC;
+          for (const [key, url] of [["logo", POSTER_LOGO_SRC], ["shaya", POSTER_SHAYA_SRC]] as const) {
+            const img = new Image();
+            img.onload = () => {
+              art[key] = img;
+              draw();
+            };
+            img.src = url;
+          }
           const pgeo = new THREE.BoxGeometry(pw, ph, POSTER_T_M);
           pgeo.translate(cx, cy, pz);
           const face = new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.8, metalness: 0, side: THREE.FrontSide });
@@ -1170,7 +1229,7 @@ export const Building = ({ data, mode }: Props) => {
         <mesh geometry={bake.get("entrancePanel")!.geo} material={bake.get("entrancePanel")!.mats} {...debug({ what: "입구 직육면체 전면 정사각 평면 (x×x)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user sketch #7; x = one ochre tile row; top under the upper prism" })} />
       )}
       {bake?.get("poster")?.geo && (
-        <mesh geometry={bake.get("poster")!.geo} material={bake.get("poster")!.mats} {...debug({ what: "입구 천장에 매단 현수막 (AGF 2026)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; content, size and position are placeholders" })} />
+        <mesh geometry={bake.get("poster")!.geo} material={bake.get("poster")!.mats} {...debug({ what: "입구 천장에 매단 현수막 (AGF 2026 공식 로고 + 캐릭터 샤야 + 일시·장소)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; face art = official AGF 2026 logo + 샤야 LD from agfkorea.com/event?idx=1 (public/maps/agf-2026/banner/SOURCES.tsv), layout after the official poster; size and position are placeholders" })} />
       )}
       {bake?.get("bayCover")?.geo && (
         <mesh geometry={bake.get("bayCover")!.geo} material={bake.get("bayCover")!.mats[0]} {...debug({ what: "출입구 안쪽 뚜껑 + 문 위 벽", source: "임의", ref: "structure.exits[0]", component: "Building.tsx", note: "user request; lid at the opening head's bottom, colour placeholder" })} />

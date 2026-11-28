@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type Pointer
 import type { MoveInput, ViewMode } from "./walk";
 import { useAimBooth, useAimDoorOpen, useAimStage, usePointerLocked, useTeleportable } from "./roadInteract";
 import type { MapData } from "../maps/types";
-import { STAGE } from "../booth-finder/StagePanel";
+import { STAGE } from "../maps/types";
 
 interface ViewToggleProps {
   view: ViewMode;

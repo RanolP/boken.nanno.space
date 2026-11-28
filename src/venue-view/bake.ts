@@ -15,7 +15,7 @@ export type Img = CanvasImageSource;
 
 /** Where `npm run bake` writes a map's outputs (under public/), and their file names. */
 export const bakedDir = (mapId: string) => `/maps/${mapId}/baked/`;
-export const BAKED = { wall: "wall.webp", wallCorner: "wall-corner.webp", floor: "floor.webp", logos: "logos.webp", logoRects: "logos.json" } as const;
+export const BAKED = { wall: "wall.ktx2", wallCorner: "wall-corner.ktx2", floor: "floor.ktx2", logos: "logos.webp", logoRects: "logos.json" } as const;
 
 export const fontUrl = "/fonts/boken-labels.woff";
 export const FONT = "boken-labels";
@@ -39,9 +39,9 @@ export type AtlasPack = ReturnType<typeof packAtlas>;
 
 /**
  * Shelf-packs tiles into an ATLAS_W wide sheet. Tiles are made at `density` texels per meter, lowered until the sheet is
- * at most ATLAS_W tall. Pure layout: the same tiles pack the same way in the app and in the bake script.
+ * at most `maxH` tall. Pure layout: the same tiles pack the same way in the app and in the bake script.
  */
-export const packAtlas = (density: number, make: (dens: number) => Tile[]) => {
+export const packAtlas = (density: number, make: (dens: number) => Tile[], maxH = ATLAS_W) => {
   for (let dens = density; ; dens *= 0.85) {
     const tiles = make(dens).map((t) => ({ ...t, w: Math.max(1, Math.ceil(t.w)), h: Math.max(1, Math.ceil(t.h)) }));
     const order = tiles.map((_, i) => i).sort((a, b) => tiles[b].h - tiles[a].h);
@@ -62,7 +62,7 @@ export const packAtlas = (density: number, make: (dens: number) => Tile[]) => {
       row = Math.max(row, h);
     }
     const H = y + row;
-    if (H > ATLAS_W && dens > 4) continue;
+    if (H > maxH && dens > 4) continue;
     const width = ATLAS_W;
     const height = Math.ceil(H / 4) * 4;
     const uv =
@@ -210,6 +210,8 @@ export const floorDecals = (data: MapData, image: (url: string) => Img | undefin
 const DECAL_GUTTER = 4;
 /** Longest cell side in source px, so long frame strips still shelf-pack into the atlas width. */
 const CELL_MAX = 2048;
+/** Floor atlas height cap: the KTX2 encoder takes at most 12.58 Mtexels (4096 x 3072) per image. */
+const FLOOR_ATLAS_MAX_H = 3072;
 
 /** Sorted cut positions along one axis: 0, size, every decal edge, and extra cuts so no cell is longer than CELL_MAX. */
 const cuts = (size: number, edges: number[]) => {
@@ -273,6 +275,7 @@ export const floorLayout = (data: MapData, decals: Decal[]) => {
               },
             };
           }),
+          FLOOR_ATLAS_MAX_H,
         )
       : null;
   /** [u0, v0, u1, v1] of marked cell i; v0 is the cell's north edge (plan y0), the tile's top row past the margin. */

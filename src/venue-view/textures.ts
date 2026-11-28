@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useThree } from "@react-three/fiber";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import * as THREE from "three";
 
 /**
@@ -155,17 +157,31 @@ export const makeCeilingTexture = (widthM: number, depthM: number, anisotropy: n
   return finish(canvas, widthM / CEILING_TILE_M, depthM / CEILING_TILE_M, anisotropy);
 };
 
+const ktx2Loaders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
+/**
+ * One KTX2Loader per renderer: it picks the GPU format the device supports and keeps its transcoder workers. With no
+ * transcoder path it loads three's basis_transcoder through the bundler (hashed assets).
+ */
+const ktx2For = (gl: THREE.WebGLRenderer) => {
+  let loader = ktx2Loaders.get(gl);
+  if (!loader) ktx2Loaders.set(gl, (loader = new KTX2Loader().detectSupport(gl)));
+  return loader;
+};
+
 /**
  * An sRGB, mipmapped texture loaded from `url` (null: none), with `opts` applied before its first upload; null until it
- * loads, and on failure (logged). Disposed when the url changes or the caller unmounts.
+ * loads, and on failure (logged). A .ktx2 file is transcoded off the main thread to a GPU-compressed format. Disposed
+ * when the url changes or the caller unmounts.
  */
 export const useTextureFile = (url: string | null, opts: { wrapS?: THREE.Wrapping; anisotropy?: number } = {}) => {
+  const gl = useThree((st) => st.gl);
   const [tex, setTex] = useState<THREE.Texture | null>(null);
   useEffect(() => {
     if (!url) return;
     let live = true;
     let loaded: THREE.Texture | null = null;
-    new THREE.TextureLoader().loadAsync(url).then(
+    const loader = url.endsWith(".ktx2") ? ktx2For(gl) : new THREE.TextureLoader();
+    loader.loadAsync(url).then(
       (t) => {
         loaded = t;
         t.colorSpace = THREE.SRGBColorSpace;
@@ -182,6 +198,6 @@ export const useTextureFile = (url: string | null, opts: { wrapS?: THREE.Wrappin
       setTex(null);
     };
     // opts is read once per load: callers pass constants.
-  }, [url]);
+  }, [url, gl]);
   return tex;
 };

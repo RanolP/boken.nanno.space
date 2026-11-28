@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { stageKey, stageOfArea, type MapData, type StageId } from "../maps/types";
 import { isRunning, isTypingTarget, collide, freeSpotNear, lookBooth, lookFloorSpot, moveAxes, obstaclesOf, rectAt, rectOf, spotFacing, type MoveInput, type Pose } from "./walk";
 import { DOOR_REACH_M, doorLeaves, getAimBooth, getAimDoor, setAimBooth, setAimDoor, setAimStage, setPointerLocked, setTeleportable, toggleDoor } from "./roadInteract";
@@ -31,7 +31,10 @@ interface RoadRigProps extends DroneRigProps {
 export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps) => {
   const camera = useThree((s) => s.camera);
   const aspect = useThree((s) => s.size.width / s.size.height);
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const gl = useThree((s) => s.gl);
+  const eventTarget = useThree((s) => s.events.connected) as HTMLElement | undefined;
+  // three's own OrbitControls (drei's wrapper pulls in three-stdlib), listening where r3f's pointer events do.
+  const orbit = useMemo(() => new OrbitControls(camera), [camera]);
   const goal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const seenFly = useRef(flyKey);
   const m = data.metersPerPx;
@@ -55,8 +58,8 @@ export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps)
       : home.pos;
     camera.position.copy(pos);
     camera.lookAt(target);
-    controls.current?.target.copy(target);
-    controls.current?.update();
+    orbit.target.copy(target);
+    orbit.update();
   }, [camera, home]);
 
   // Fly only on explicit search picks (flyKey), not on map clicks or on switching back to this view.
@@ -74,8 +77,7 @@ export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps)
   const up = useMemo(() => new THREE.Vector3(), []);
   const step = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, dt) => {
-    const c = controls.current;
-    if (!c) return;
+    const c = orbit;
     const g = goal.current;
     if (g) {
       const k = 1 - Math.exp(-6 * dt);
@@ -104,19 +106,26 @@ export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps)
     pose.current = { x: c.target.x, z: c.target.z, yaw: Math.atan2(-fwd.x, -fwd.z) };
   });
 
-  return (
-    <OrbitControls
-      ref={controls}
-      makeDefault
-      enableDamping
-      maxPolarAngle={Math.PI / 2.1}
-      minDistance={6}
-      maxDistance={home.dist * 1.5}
-      onStart={() => {
-        goal.current = null;
-      }}
-    />
-  );
+  orbit.enableDamping = true;
+  orbit.maxPolarAngle = Math.PI / 2.1;
+  orbit.minDistance = 6;
+  orbit.maxDistance = home.dist * 1.5;
+  useEffect(() => {
+    orbit.connect(eventTarget ?? gl.domElement);
+    const onStart = () => {
+      goal.current = null;
+    };
+    orbit.addEventListener("start", onStart);
+    return () => {
+      orbit.removeEventListener("start", onStart);
+      orbit.dispose();
+    };
+  }, [orbit, eventTarget, gl]);
+  // Damping needs an update every frame; before the scene renders, as drei's wrapper does.
+  useFrame(() => {
+    if (orbit.enabled) orbit.update();
+  }, -1);
+  return null;
 };
 
 /**

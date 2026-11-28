@@ -12,6 +12,11 @@ export type StageId = "red" | "blue";
 export type StageEntry = { time: string; name: string; guest: string; comment: string; image: string; copyright: string; url: string };
 /** Stage timetables by stage, then by show day ("12-05"), each day in time order. */
 export type Stages = Record<StageId, Record<string, StageEntry[]>>;
+/** Card title, colour and official timetable page of each stage. */
+export const STAGE: Record<StageId, { title: string; color: string; official: string }> = {
+  red: { title: "RED STAGE", color: "#d22f6e", official: "https://www.agfkorea.com/stage?idx=1" },
+  blue: { title: "BLUE STAGE", color: "#1f74b8", official: "https://www.agfkorea.com/stage?idx=2" },
+};
 /** App's `selected` holds booth codes; a stage card is selected under this key instead. */
 export const stageKey = (id: StageId) => `stage:${id}`;
 export const stageOfKey = (key: string | null): StageId | null => (key === "stage:red" ? "red" : key === "stage:blue" ? "blue" : null);

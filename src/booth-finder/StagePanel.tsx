@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MapMeta, StageEntry, StageId, Stages } from "../maps/types";
+import { STAGE, type MapMeta, type StageEntry, type StageId, type Stages } from "../maps/types";
 
 type LoadStages = NonNullable<MapMeta["loadStages"]>;
 /** Timetables per map, kept for the session so a reopened card paints them at once. */
@@ -15,10 +15,6 @@ const loadOnce = (load: LoadStages) => {
   return p;
 };
 
-export const STAGE: Record<StageId, { title: string; color: string; official: string }> = {
-  red: { title: "RED STAGE", color: "#d22f6e", official: "https://www.agfkorea.com/stage?idx=1" },
-  blue: { title: "BLUE STAGE", color: "#1f74b8", official: "https://www.agfkorea.com/stage?idx=2" },
-};
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 /** Time axis step: every official slot starts and ends on a quarter hour (checked against stages.json). */
 const GRID_MIN = 15;

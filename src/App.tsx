@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findMap, maps, type MapEntry } from "./maps";
 import { useHashId } from "./hash";
-import { CreditsPage } from "./credits/Credits";
 import { Scene, startPose } from "./venue-view/Scene";
 import { Minimap } from "./venue-view/Minimap";
-import { Panel, preloadTweets } from "./booth-finder/Panel";
 import { Search } from "./booth-finder/Search";
-import { StagePanel } from "./booth-finder/StagePanel";
 import { stageOfKey } from "./maps/types";
 import { Legend } from "./booth-finder/Legend";
 import { DebugHud } from "./venue-view/DebugInspector";
 import { BoothProbe, RoadHud, TouchControls, ViewToggle } from "./venue-view/ViewControls";
 import { isTypingTarget, newMoveInput, useMoveKeys, type MoveInput, type Pose, type ViewMode } from "./venue-view/walk";
+
+// Shown only on demand, so each loads as its own chunk: the booth card (with react-tweet), the stage card, credits.
+const loadPanel = () => import("./booth-finder/Panel");
+const Panel = lazy(() => loadPanel().then((m) => ({ default: m.Panel })));
+const StagePanel = lazy(() => import("./booth-finder/StagePanel").then((m) => ({ default: m.StagePanel })));
+const CreditsPage = lazy(() => import("./credits/Credits").then((m) => ({ default: m.CreditsPage })));
 
 export const App = () => {
   const hashId = useHashId();
@@ -21,7 +24,12 @@ export const App = () => {
   useEffect(() => {
     if (!isCredits && !findMap(hashId)) window.location.replace(`#/${entry.id}`);
   }, [hashId, entry.id, isCredits]);
-  if (isCredits) return <CreditsPage section={section} />;
+  if (isCredits)
+    return (
+      <Suspense fallback={null}>
+        <CreditsPage section={section} />
+      </Suspense>
+    );
   return <MapView key={entry.id} entry={entry} />;
 };
 
@@ -38,16 +46,17 @@ const MapView = ({ entry }: MapViewProps) => {
   const [input] = useState<MoveInput>(newMoveInput);
   const pose = useRef<Pose | null>(startPose(data));
   useMoveKeys(input);
-  // Crawled notice posts (1.7 MB) load once the browser is idle, after the scene's own loading, so a booth card usually
-  // draws its embeds on first paint without the download competing with the map. A card opened sooner loads them itself.
+  // The booth card and the crawled notice posts (1.7 MB) load once the browser is idle, after the scene's own loading,
+  // so a card usually draws its embeds on first paint without the download competing with the map. A card opened
+  // sooner loads them itself.
   useEffect(() => {
     const load = meta.loadTweets;
-    if (!load) return;
+    const preload = () => void loadPanel().then((m) => load && m.preloadTweets(load));
     if (!window.requestIdleCallback) {
-      const t = setTimeout(() => void preloadTweets(load), 5000);
+      const t = setTimeout(preload, 5000);
       return () => clearTimeout(t);
     }
-    const id = requestIdleCallback(() => void preloadTweets(load), { timeout: 15000 });
+    const id = requestIdleCallback(preload, { timeout: 15000 });
     return () => cancelIdleCallback(id);
   }, [meta]);
 
@@ -140,30 +149,32 @@ const MapView = ({ entry }: MapViewProps) => {
         {view === "road" && <BoothProbe data={data} />}
         {view === "road" && <Minimap data={data} booths={visible} selected={selected} pose={pose} />}
         {view === "road" && (shownBooth || shownStage) && <div className={closing || stageClosing ? "panel-dim closing" : "panel-dim"} aria-hidden onClick={closePanel} />}
-        {shownBooth && (
-          <Panel
-            key={shownBooth.code}
-            booth={shownBooth}
-            closing={closing}
-            onClosed={() => setShownCode(null)}
-            category={data.categories[shownBooth.category]}
-            showsLogoCredit={meta.showsExhibitorLogos}
-            loadTweets={meta.loadTweets}
-            loadTimelines={meta.loadTimelines}
-            onClose={closePanel}
-          />
-        )}
-        {shownStage && (
-          <StagePanel
-            key={shownStage}
-            stage={shownStage}
-            year={Number(data.dates[0].slice(0, 4))}
-            loadStages={meta.loadStages}
-            closing={stageClosing}
-            onClosed={() => setShownCode(null)}
-            onClose={closePanel}
-          />
-        )}
+        <Suspense fallback={null}>
+          {shownBooth && (
+            <Panel
+              key={shownBooth.code}
+              booth={shownBooth}
+              closing={closing}
+              onClosed={() => setShownCode(null)}
+              category={data.categories[shownBooth.category]}
+              showsLogoCredit={meta.showsExhibitorLogos}
+              loadTweets={meta.loadTweets}
+              loadTimelines={meta.loadTimelines}
+              onClose={closePanel}
+            />
+          )}
+          {shownStage && (
+            <StagePanel
+              key={shownStage}
+              stage={shownStage}
+              year={Number(data.dates[0].slice(0, 4))}
+              loadStages={meta.loadStages}
+              closing={stageClosing}
+              onClosed={() => setShownCode(null)}
+              onClose={closePanel}
+            />
+          )}
+        </Suspense>
       </main>
       <footer className="footer">
         Boken은 비공식 팬 프로젝트입니다 / Unofficial fan project. ·{" "}

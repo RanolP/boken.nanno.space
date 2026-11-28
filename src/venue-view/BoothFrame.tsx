@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Edges } from "@react-three/drei";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
 import { A02Booth } from "./A02Booth";
@@ -65,6 +64,8 @@ const NAME_LINE_H = 1.15;
 /** Shell-scheme aluminium post: light, slightly glossy, and dielectric (a metal needs an environment map to read as anything). */
 const POST_MATERIAL = new THREE.MeshStandardMaterial({ color: "#d7dbe0", roughness: 0.45 });
 const NO_RAYCAST = () => null;
+/** The highlight box's 12 edges (unit box, scaled with it). */
+const HIGHLIGHT_EDGES = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
 
 export const Booths = ({ data, booths, selected, view, onSelect }: BoothsProps) => {
   const m = data.metersPerPx;
@@ -112,7 +113,9 @@ const Highlight = ({ booth: sel, m, view }: HighlightProps) => (
     <boxGeometry args={[1, 1, 1]} />
     {/* Road view stands close enough that the tinted box fills the screen like a veil: outline only there. */}
     <meshBasicMaterial color="#ffe14d" transparent opacity={0.3} depthWrite={false} visible={view === "drone"} />
-    <Edges color="#d49b00" />
+    <lineSegments geometry={HIGHLIGHT_EDGES} raycast={NO_RAYCAST}>
+      <lineBasicMaterial color="#d49b00" />
+    </lineSegments>
   </mesh>
 );
 

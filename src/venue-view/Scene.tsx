@@ -280,7 +280,7 @@ const Floor = ({ data, visible }: FloorProps) => {
   const layout = useMemo(() => floorLayout(data, floorDecals(data, () => undefined)), [data]);
   const atlas = useTextureFile(layout.pack ? bakedDir(data.id) + BAKED.floor : null, { anisotropy: gl.capabilities.getMaxAnisotropy() });
   // A stale bake (map edited, `npm run bake` not rerun) would put every cell on the wrong texels: keep them white instead.
-  const img = atlas?.image as HTMLImageElement | undefined;
+  const img = atlas?.image as { width: number; height: number } | undefined;
   const tex = atlas && img && img.width === layout.pack?.width && img.height === layout.pack.height ? atlas : null;
   if (atlas && !tex) console.warn(`stale ${BAKED.floor} for map "${data.id}": run \`npm run bake\``);
   const built = useMemo(() => floorMesh(data.metersPerPx, layout, tex), [data, layout, tex]);

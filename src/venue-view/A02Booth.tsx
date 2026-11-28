@@ -1,17 +1,18 @@
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
 import { A02_DEMO_ROW_XS } from "./a02Layout";
 import { debug } from "./DebugInspector";
+
+/** The Pegasus model and its GLTF loader load as their own chunk, when A02 is first drawn (road view). */
+const PegasusStatueModel = lazy(() => import("./PegasusModel"));
 
 type Booth = MapData["booths"][number];
 
 const LOGO_EN_SRC = "/maps/agf-2026/booths/a02/logo-en.svg";
 const LOGO_KO_SRC = "/maps/agf-2026/booths/a02/logo-ko.svg";
 const LOGO_ELEMENTA_SRC = "/maps/agf-2026/logos/A02.webp";
-const PEGASUS_GLB_SRC = "/maps/agf-2026/booths/a02/pegasus.glb";
 
 /** Official Silver Palace character IDs matched against the two sneak-peek renders (9 tapestries + 4 standees). */
 const CHAR_IDS = [0, 1, 2, 4, 5, 6, 8, 9, 10, 11] as const;
@@ -98,6 +99,11 @@ const TAG = (what: string, detail?: string, note = "@SilverPalace_KO AGF 2026 �
     component: "A02Booth.tsx",
     note,
   });
+const PEGASUS_TAG = TAG(
+  "A02 LS 페가수스 조형물",
+  "1. LS 페가수스 포토존",
+  "Pegasus 2025 by MZ4250 (CC-BY 4.0, printables.com/model/1809300) + Liquid Silver 메탈릭 재질 적용",
+).userData;
 
 const FONT_STACK = `"boken-labels", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
 
@@ -1617,30 +1623,6 @@ const WallSconce = ({
   );
 };
 
-/**
- * Real sculpted CC-BY Pegasus 3D model ("Pegasus 2025" by MZ4250, Printables #1809300, decimated to GLB)
- * finished in Silver Palace's gleaming Liquid Silver metallic shader. Suspends independently so it never blanks A02.
- */
-const PegasusStatueModel = ({ material }: { material: THREE.Material }) => {
-  const { scene } = useGLTF(PEGASUS_GLB_SRC);
-  const model = useMemo(() => {
-    const clone = scene.clone(true);
-    const tag = TAG(
-      "A02 LS 페가수스 조형물",
-      "1. LS 페가수스 포토존",
-      "Pegasus 2025 by MZ4250 (CC-BY 4.0, printables.com/model/1809300) + Liquid Silver 메탈릭 재질 적용",
-    ).userData;
-    clone.traverse((obj) => {
-      Object.assign(obj.userData, tag);
-      if (obj instanceof THREE.Mesh) {
-        obj.material = material;
-      }
-    });
-    return clone;
-  }, [scene, material]);
-  return <primitive object={model} position={[0, 0.27, 0]} rotation={[0, 0.52, 0]} scale={2.25} />;
-};
-
 /* ------------------------------------------------------------- main component ---------------------------------------------------------- */
 
 interface Props {
@@ -2247,7 +2229,10 @@ export const A02Booth = ({ booth, m, fontReady, onSelect }: Props) => {
 
         {/* Real sculpted Liquid-Silver Pegasus statue (suspends independently so the booth renders immediately) */}
         <Suspense fallback={null}>
-          <PegasusStatueModel material={res.liquidSilver} />
+          <PegasusStatueModel
+            material={res.liquidSilver}
+            tag={PEGASUS_TAG}
+          />
         </Suspense>
       </group>
 

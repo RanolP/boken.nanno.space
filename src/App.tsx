@@ -38,9 +38,17 @@ const MapView = ({ entry }: MapViewProps) => {
   const [input] = useState<MoveInput>(newMoveInput);
   const pose = useRef<Pose | null>(startPose(data));
   useMoveKeys(input);
-  // Crawled notice posts load in the background as the map opens, so a booth card draws its embeds on first paint.
+  // Crawled notice posts (1.7 MB) load once the browser is idle, after the scene's own loading, so a booth card usually
+  // draws its embeds on first paint without the download competing with the map. A card opened sooner loads them itself.
   useEffect(() => {
-    if (meta.loadTweets) void preloadTweets(meta.loadTweets);
+    const load = meta.loadTweets;
+    if (!load) return;
+    if (!window.requestIdleCallback) {
+      const t = setTimeout(() => void preloadTweets(load), 5000);
+      return () => clearTimeout(t);
+    }
+    const id = requestIdleCallback(() => void preloadTweets(load), { timeout: 15000 });
+    return () => cancelIdleCallback(id);
   }, [meta]);
 
   useEffect(() => {

@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
 import { A02Booth } from "./A02Booth";
 import { isCustomBooth } from "./a02Layout";
 import { debug } from "./DebugInspector";
 import { useAimBooth } from "./roadInteract";
-import { faceWalker } from "./labelFit";
 import { INK_DARK, INK_LIGHT, WALLS, inkOn, logoPlate, logoSamples, type Ink } from "./contrast";
 import { POST_M, boothPosts, rectOf, type ViewMode } from "./walk";
 import { BAKED, FONT, bakedDir, drawAtlas, fontUrl, packAtlas, type Tile, type UvOf } from "./bake.ts";
@@ -296,7 +295,7 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
   const signs = useMemo(() => (font && logos ? signAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
   useEffect(() => () => signs?.atlas.tex.dispose(), [signs]);
   // Cut-out (alpha test), not blended: the rounded plate's corners are the only transparent texels.
-  const signMat = useMemo(() => (signs ? new THREE.MeshBasicMaterial({ map: signs.atlas.tex, alphaTest: 0.5, toneMapped: false }) : null), [signs]);
+  const signMat = useMemo(() => (signs ? signMaterial(signs.atlas.tex) : null), [signs]);
   useEffect(() => () => signMat?.dispose(), [signMat]);
 
   return (
@@ -334,9 +333,7 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
         })}
         onClick={pick((e) => (e.faceIndex == null ? null : Math.floor(e.faceIndex / BOX_TRIS_PER_BOOTH)))}
       />
-      {signs &&
-        signMat &&
-        standard.map((b, i) => <Billboard key={b.code} booth={b} m={m} size={signs.sizes[i]} uv={signs.atlas.uv(i)} material={signMat} />)}
+      {signs && signMat && <SignBillboards booths={standard} m={m} signs={signs} material={signMat} />}
       {a02 && <A02Booth booth={a02} m={m} fontReady={font} onSelect={onSelect} />}
     </>
   );
@@ -590,25 +587,62 @@ const signAtlas = (data: MapData, booths: Booth[], logos: Logos | null, gl: THRE
 /** Name on a white plate: dark ink, exact (both unlit). */
 const SIGN_INK: Ink = { color: INK_DARK, outline: null, ratio: 0 };
 
-/** Floating sign above the booth that turns about Y to face the walker, like a Minecraft item display. */
-const Billboard = ({ booth: b, m, size, uv, material }: { booth: Booth; m: number; size: readonly [number, number]; uv: UvOf; material: THREE.Material }) => {
-  const ref = useRef<THREE.Group>(null);
-  const at = useMemo(() => new THREE.Vector3((b.x + b.w / 2) * m, BOOTH_H + SIGN_LIFT + SIGN_H / 2, (b.y + b.h / 2) * m), [b, m]);
+/**
+ * Every floating sign as one instanced draw: a unit quad per booth, scaled to its sign, centred above the booth, and
+ * turned about world Y in the vertex shader so its face points at the walker (like a Minecraft item display). Yaw only,
+ * from the sign-to-camera vector: drei's <Billboard lockX lockZ> copied the camera's turn instead and, keeping only the
+ * XYZ-Euler y of it, folded every heading past 90deg back, showing the sign's back when facing south.
+ */
+const SignBillboards = ({ booths, m, signs, material }: { booths: Booth[]; m: number; signs: NonNullable<ReturnType<typeof signAtlas>>; material: THREE.Material }) => {
   const geom = useMemo(() => {
-    const g = new THREE.PlaneGeometry(size[0], size[1]);
-    // PlaneGeometry vertex order: top-left, top-right, bottom-left, bottom-right.
-    g.setAttribute("uv", new THREE.Float32BufferAttribute([...uv(0, 0), ...uv(1, 0), ...uv(0, 1), ...uv(1, 1)], 2));
+    const quad = new THREE.PlaneGeometry(1, 1);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setIndex(quad.index);
+    g.setAttribute("position", quad.getAttribute("position"));
+    g.setAttribute("uv", quad.getAttribute("uv"));
+    const center: number[] = [];
+    const size: number[] = [];
+    const rect: number[] = [];
+    booths.forEach((b, i) => {
+      center.push((b.x + b.w / 2) * m, BOOTH_H + SIGN_LIFT + SIGN_H / 2, (b.y + b.h / 2) * m);
+      size.push(...signs.sizes[i]);
+      // The tile's atlas uv at the quad's bottom-left (tile fx 0, fy 1) and top-right (fx 1, fy 0) corners.
+      const uv = signs.atlas.uv(i);
+      rect.push(...uv(0, 1), ...uv(1, 0));
+    });
+    g.setAttribute("signCenter", new THREE.InstancedBufferAttribute(new Float32Array(center), 3));
+    g.setAttribute("signSize", new THREE.InstancedBufferAttribute(new Float32Array(size), 2));
+    g.setAttribute("signUv", new THREE.InstancedBufferAttribute(new Float32Array(rect), 4));
+    g.instanceCount = booths.length;
     return g;
-  }, [size, uv]);
+  }, [booths, m, signs]);
   useEffect(() => () => geom.dispose(), [geom]);
-  useFrame(({ camera }) => {
-    if (ref.current) faceWalker(ref.current, at, camera.position);
-  });
+  // The vertices are placed in the shader, so the geometry's bounds say nothing about where the signs are.
   return (
-    <group ref={ref} matrixAutoUpdate={false}>
-      <mesh geometry={geom} material={material} raycast={NO_RAYCAST} {...debug({ what: "간판 (로고/이름)", source: "배치도", ref: `booth ${b.code}`, component: "BoothFrame.tsx (Billboard)", note: "floating position/size 임의" })} />
-    </group>
+    <mesh geometry={geom} material={material} frustumCulled={false} raycast={NO_RAYCAST} {...debug({ what: "간판 (로고/이름)", source: "배치도", ref: "every booth's floating sign", component: "BoothFrame.tsx (SignBillboards)", note: "floating position/size 임의" })} />
   );
+};
+
+/**
+ * The signs' material: unlit and untone-mapped atlas colour, cut out (alpha test) at the rounded plate's corners, with
+ * the vertex stage of SignBillboards (instance placement, yaw toward the camera, per-instance atlas rect).
+ */
+const signMaterial = (map: THREE.Texture) => {
+  const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, toneMapped: false });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 signCenter;\nattribute vec2 signSize;\nattribute vec4 signUv;")
+      .replace("#include <uv_vertex>", "vMapUv = mix(signUv.xy, signUv.zw, uv);")
+      .replace(
+        "#include <project_vertex>",
+        `vec2 toCam = cameraPosition.xz - signCenter.xz;
+        vec2 face = dot(toCam, toCam) > 1e-12 ? normalize(toCam) : vec2(0.0, 1.0);
+        vec2 p = position.xy * signSize;
+        vec4 mvPosition = viewMatrix * vec4(signCenter + vec3(p.x * face.y, p.y, -p.x * face.x), 1.0);
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+  };
+  return mat;
 };
 
 /* ---------------------------------------------------------------- atlas ---------------------------------------------------------------- */

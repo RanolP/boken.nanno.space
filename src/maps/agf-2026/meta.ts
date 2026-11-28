@@ -65,6 +65,22 @@ export const meta: MapMeta = {
       usage_note: "각 계정의 최근 원본 게시물(답글·리포스트 제외)을 그대로 보여주며 원본 게시물로 연결됩니다. / Each account's latest original posts (no replies or reposts) are shown as published and link to the original on X.",
     },
     {
+      what: "실버 팰리스 공식 로고·캐릭터 일러스트 (A02 부스) / Silver Palace official logos & character art (Booth A02)",
+      holder: "Elementa",
+      source_url: "https://silverpalace.elementagames.com/ko-kr/roles",
+      license_or_terms: "© Elementa",
+      usage_note:
+        "로드뷰 A02 부스의 스테이지·캐노피 간판, 천장 캐릭터 태피스트리 및 등신대 재현에 사용했습니다. / Used to reproduce Booth A02's signage, hanging character tapestries and standees in road view.",
+    },
+    {
+      what: "페가수스 3D 조형물 모델 (A02 부스 1번 구역) / Pegasus 3D sculpture model (Booth A02 Zone 1)",
+      holder: "MZ4250 (Miguel Zavala)",
+      source_url: "https://www.printables.com/model/1809300-pegasus-2025",
+      license_or_terms: "Creative Commons Attribution (CC BY 4.0)",
+      usage_note:
+        "Pegasus 2025 원본 STL을 웹 로드뷰용 GLB로 경량화·메탈릭 재질 적용해 A02 LS 페가수스 포토존 조형물로 사용했습니다. / Decimated from the original Pegasus 2025 STL to GLB with a liquid-silver metallic finish for Booth A02's LS Pegasus photo zone.",
+    },
+    {
       what: "스테이지 타임테이블 (RED/BLUE STAGE) / Stage timetables",
       holder: "AGF 2026 조직위원회 (AGFKorea), 이미지는 각 권리자 / images: each rights holder",
       source_url: "https://www.agfkorea.com/stage?idx=1",

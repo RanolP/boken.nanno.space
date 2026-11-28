@@ -3,6 +3,8 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Edges } from "@react-three/drei";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
+import { A02Booth } from "./A02Booth";
+import { isCustomBooth } from "./a02Layout";
 import { debug } from "./DebugInspector";
 import { useAimBooth } from "./roadInteract";
 import { faceWalker } from "./labelFit";
@@ -85,7 +87,7 @@ export const Booths = ({ data, booths, selected, view, onSelect }: BoothsProps) 
   return (
     <>
       {view === "road" ? (
-        <RoadBooths data={data} booths={booths} font={font} logos={logos} pick={pick} />
+        <RoadBooths data={data} booths={booths} font={font} logos={logos} onSelect={onSelect} />
       ) : (
         <DroneBooths data={data} booths={booths} font={font} logos={logos} pick={pick} />
       )}
@@ -238,28 +240,44 @@ const BOX_BAND_GAP = 0.1;
 /** Quads per box side (below band, above band, margin, copy, margin) x 4, plus the top; so triangles per booth. */
 const BOX_TRIS_PER_BOOTH = (4 * 5 + 1) * 2;
 
-const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
+interface RoadPartProps {
+  data: MapData;
+  booths: Booth[];
+  font: boolean;
+  logos: Logos | null;
+  onSelect: (code: string | null) => void;
+}
+
+const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
   const m = data.metersPerPx;
   const gl = useThree((s) => s.gl);
+  const standard = useMemo(() => booths.filter((b) => !isCustomBooth(data, b.code)), [data, booths]);
+  const a02 = useMemo(() => booths.find((b) => isCustomBooth(data, b.code)) ?? null, [data, booths]);
+  const pick = (boothOf: (e: ThreeEvent<MouseEvent>) => number | null) => (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.delta > 4) return;
+    const i = boothOf(e);
+    if (i != null) onSelect(standard[i]?.code ?? null);
+  };
   const posts = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const pm = posts.current;
     if (!pm) return;
     const mat = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    booths.forEach((b, i) => {
+    standard.forEach((b, i) => {
       boothPosts(rectOf(b, m)).forEach(([x, z], k) => {
         pm.setMatrixAt(i * 4 + k, mat.compose(new THREE.Vector3(x, BOOTH_H / 2, z), q, new THREE.Vector3(POST_M, BOOTH_H, POST_M)));
       });
     });
-    pm.count = booths.length * 4;
+    pm.count = standard.length * 4;
     pm.instanceMatrix.needsUpdate = true;
     pm.computeBoundingSphere();
-  }, [booths, m]);
+  }, [standard, m]);
 
-  const fascia = useMemo(() => (font ? fasciaAtlas(data, booths, logos, gl) : null), [data, booths, logos, font, gl]);
+  const fascia = useMemo(() => (font ? fasciaAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
   useEffect(() => () => fascia?.atlas.tex.dispose(), [fascia]);
-  const geom = useMemo(() => fasciaGeometry(data, booths, fascia), [data, booths, fascia]);
+  const geom = useMemo(() => fasciaGeometry(data, standard, fascia), [data, standard, fascia]);
   useEffect(() => () => geom.dispose(), [geom]);
   // Lit like the old booth walls, so contrast.ts's WALLS shading bounds the fascia ink. Vertex colour = fill where the
   // face samples the atlas's white tile, white where it samples a copy tile (which carries the fill itself).
@@ -267,7 +285,7 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
   useEffect(() => () => fasciaMat.dispose(), [fasciaMat]);
 
   // Counter boxes: the same copy layout on a shrunk booth, in an atlas of its own (the fascia's is left as it is).
-  const boxes = useMemo(() => booths.map((b) => boxOf(b, m)), [booths, m]);
+  const boxes = useMemo(() => standard.map((b) => boxOf(b, m)), [standard, m]);
   const boxCopy = useMemo(() => (font ? fasciaAtlas(data, boxes, logos, gl) : null), [data, boxes, logos, font, gl]);
   useEffect(() => () => boxCopy?.atlas.tex.dispose(), [boxCopy]);
   const boxGeom = useMemo(() => boxGeometry(data, boxes, boxCopy), [data, boxes, boxCopy]);
@@ -275,7 +293,7 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
   const boxMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, map: boxCopy?.atlas.tex ?? null }), [boxCopy]);
   useEffect(() => () => boxMat.dispose(), [boxMat]);
 
-  const signs = useMemo(() => (font ? signAtlas(data, booths, logos, gl) : null), [data, booths, logos, font, gl]);
+  const signs = useMemo(() => (font ? signAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
   useEffect(() => () => signs?.atlas.tex.dispose(), [signs]);
   // Cut-out (alpha test), not blended: the rounded plate's corners are the only transparent texels.
   const signMat = useMemo(() => (signs ? new THREE.MeshBasicMaterial({ map: signs.atlas.tex, alphaTest: 0.5, toneMapped: false }) : null), [signs]);
@@ -287,7 +305,7 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
         ref={posts}
         args={[undefined, POST_MATERIAL, data.booths.length * 4]}
         frustumCulled={false}
-        {...debug({ what: "부스 기둥", source: "배치도", ref: ({ instanceId }) => `booth ${instanceId === undefined ? "?" : booths[Math.floor(instanceId / 4)]?.code} post ${(instanceId ?? 0) % 4}`, component: "BoothFrame.tsx (RoadBooths)", note: "height 3 m (BOOTH_H) is 임의" })}
+        {...debug({ what: "부스 기둥", source: "배치도", ref: ({ instanceId }) => `booth ${instanceId === undefined ? "?" : standard[Math.floor(instanceId / 4)]?.code} post ${(instanceId ?? 0) % 4}`, component: "BoothFrame.tsx (RoadBooths)", note: "height 3 m (BOOTH_H) is 임의" })}
         onClick={pick((e) => (e.instanceId == null ? null : Math.floor(e.instanceId / 4)))}
       >
         <boxGeometry args={[1, 1, 1]} />
@@ -298,7 +316,7 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
         {...debug({
           what: "부스 벽 (파시아)",
           source: "배치도",
-          ref: ({ faceIndex }) => `booth ${faceIndex === undefined ? "?" : booths[Math.floor(faceIndex / FASCIA_TRIS_PER_BOOTH)]?.code}`,
+          ref: ({ faceIndex }) => `booth ${faceIndex === undefined ? "?" : standard[Math.floor(faceIndex / FASCIA_TRIS_PER_BOOTH)]?.code}`,
           component: "BoothFrame.tsx (RoadBooths)",
           note: "0.4 m band at the booth top; text/logo from booth data",
         })}
@@ -310,7 +328,7 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
         {...debug({
           what: "부스 카운터 박스 (로고 면)",
           source: "임의",
-          ref: ({ faceIndex }) => `booth ${faceIndex === undefined ? "?" : booths[Math.floor(faceIndex / BOX_TRIS_PER_BOOTH)]?.code}`,
+          ref: ({ faceIndex }) => `booth ${faceIndex === undefined ? "?" : standard[Math.floor(faceIndex / BOX_TRIS_PER_BOOTH)]?.code}`,
           component: "BoothFrame.tsx (RoadBooths)",
           note: "chest-high box, footprint = booth − 0.6 m per axis, per user request",
         })}
@@ -318,7 +336,8 @@ const RoadBooths = ({ data, booths, font, logos, pick }: PartProps) => {
       />
       {signs &&
         signMat &&
-        booths.map((b, i) => <Billboard key={b.code} booth={b} m={m} size={signs.sizes[i]} uv={signs.atlas.uv(i)} material={signMat} />)}
+        standard.map((b, i) => <Billboard key={b.code} booth={b} m={m} size={signs.sizes[i]} uv={signs.atlas.uv(i)} material={signMat} />)}
+      {a02 && <A02Booth booth={a02} m={m} fontReady={font} onSelect={onSelect} />}
     </>
   );
 };

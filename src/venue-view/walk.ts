@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { AreaKind, MapData } from "../maps/types";
+import { a02Obstacles, isCustomBooth } from "./a02Layout";
 import { openDoors } from "./roadInteract";
 
 type Booth = MapData["booths"][number];
@@ -139,8 +140,12 @@ export const obstaclesOf = (data: MapData, booths: Booth[]): Obstacles => {
   const m = data.metersPerPx;
   const boothRects = booths.map((b) => rectOf(b, m));
   const postR = POST_M * Math.SQRT1_2;
+  const customObs = booths.filter((b) => isCustomBooth(data, b.code)).map((b) => a02Obstacles(b, m));
   return {
-    rects: data.areas.filter((a) => SOLID_AREAS.has(a.kind)).map((o) => rectOf(o, m)),
+    rects: [
+      ...data.areas.filter((a) => SOLID_AREAS.has(a.kind)).map((o) => rectOf(o, m)),
+      ...customObs.flatMap((o) => o.rects),
+    ],
     walls: [
       ...(data.structure?.walls ?? []).map((w, idx) => ({
         idx,
@@ -155,7 +160,10 @@ export const obstaclesOf = (data: MapData, booths: Booth[]): Obstacles => {
           ? [{ idx: HALL_DOOR_OPENINGS.has(oi) ? HALL_DOOR_IDX_BASE + oi : undefined, ax: o.a[0] * m, az: o.a[1] * m, bx: o.b[0] * m, bz: o.b[1] * m, r: 0.2 }]
           : [],
       ),
-      ...boothRects.flatMap((r) => boothPosts(r).map(([x, z]) => ({ ax: x, az: z, bx: x, bz: z, r: postR }))),
+      ...booths.flatMap((b, i) =>
+        isCustomBooth(data, b.code) ? [] : boothPosts(boothRects[i]).map(([x, z]) => ({ ax: x, az: z, bx: x, bz: z, r: postR })),
+      ),
+      ...customObs.flatMap((o) => o.walls),
     ],
     fixed: data.structure?.details ? buildFixedGrid(data.structure.details, m) : undefined,
     booths: boothRects,

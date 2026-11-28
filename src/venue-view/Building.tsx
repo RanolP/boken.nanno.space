@@ -7,6 +7,8 @@ import { CAD_ONLY } from "./HallInterior";
 import { debug } from "./DebugInspector";
 import { DOOR_SWING_RAD, doorLeaves, doorProgress } from "./roadInteract";
 import { HALL_DOOR_IDX_BASE, HALL_DOOR_OPENINGS, SHUTTER_OPENINGS } from "./walk";
+import { BAKED, BAKE_PERIOD_TILES, TEXTURED_WALLS, WALL_TILE_ROWS, WALL_TILE_SHIFT, bakedDir, wallTiling } from "./bake.ts";
+import { useTextureFile } from "./textures";
 
 interface Props {
   data: MapData;
@@ -15,6 +17,8 @@ interface Props {
 
 /** Drone view tilts down over the halls; full-height walls would hide the booths behind them. */
 const DRONE_WALL_M = 1.5;
+/** Baked wall face: repeats along U (period = BAKE_PERIOD_TILES tiles), clamped in V (floor to ceiling). */
+const WALL_FACE = { wrapS: THREE.RepeatWrapping, anisotropy: 4 } as const;
 const PARTITION_W_M = 0.3;
 /** 양문형 출구 도어 colour: user said "갈색", the exact shade is a placeholder. */
 // door > groove > handle, light to dark (user)
@@ -53,8 +57,6 @@ const HINGE_PIVOT_Z_M = 0.13;
 const HINGE_LINK_BAR_M = 0.015;
 const HINGE_KNOB_D_M = 0.025;
 const HINGE_KNOB_H_M = 0.025;
-/** 벽 패널 줄눈: texture baked into the faces of the walls in TEXTURED_WALLS (structure.walls indices), floor to door height; above that the wall's own colour (user photo: warm-grey panel, thin horizontal seams). */
-const TEXTURED_WALLS = new Set([0, 1]);
 /** User: walls[58] (the dock-side stub at the far end of the walls[59..67] chain) takes walls[0]'s bake; its tiles start on a joint at the corner it shares with walls[59]. */
 // User: then extended along the same dock line to walls[57], walls[56] and the heads of openings[53], openings[52]; one U origin for the whole line.
 const WALL0_TEX_WALLS = new Set([58, 57, 56]);
@@ -144,29 +146,6 @@ const ENTRANCE_BOX_TILES = 6;
  * end point, so the head is cut by that much each side; overlapping coplanar faces z-fought (openings[0] vs walls[1]), a thinner head looked recessed. */
 const HEAD_T_M = 0.4;
 const HEAD_EXT_M = -HEAD_T_M;
-const PANEL_BASE = "#c9c5bb";
-/** User: on CORNER_WALLS only, the bottom band is orange instead of ivory; exact shade is a placeholder. */
-const CORNER_PANEL_BASE = "#b5825a";
-const CORNER_PANEL_LINE = "#8a6446";
-/** User: the area above the panel band is WALL_TILE_ROWS equal rows of ochre (황토) tile, joints in the darker shade; tile width = one exit-door leaf (derived from the door data, so the texture period is that width). */
-const WALL_TILE_OCHRE = "#c9b393";
-const WALL_TILE_JOINT = "#9c8a6e";
-const WALL_TILE_ROWS = 6;
-const WALL_TILE_FEWER = 1;
-const WALL_TILE_WIDEN = 1.25;
-const WALL_TILE_SHIFT = 0.5;
-/** User: the topmost of the WALL_TILE_ROWS rows is painted dark grey (no tile joints in it). */
-const WALL_TOP_ROW_GREY = "#808080";
-const PANEL_LINE = "#8f8b83";
-/** User layout: the band (floor to door height) is WALL_PANEL_ROWS equal rows; the top row is split into WALL_PANEL_TOP_SUBROWS equal rows. V spans the band, so rows scale with h. */
-const WALL_PANEL_ROWS = 5;
-const WALL_PANEL_TOP_SUBROWS = 10;
-const PANEL_PX_PER_M = 256;
-const PANEL_LINE_PX = 2;
-const PANEL_NOISE_DOTS = 500;
-/** User: the ivory band below gets a vertical seam every 2.5 ochre tiles. The canvas spans BAKE_PERIOD_TILES tiles (the first whole multiple of 2.5) so both patterns repeat. */
-const PANEL_VSEAM_TILES = 2.5;
-const BAKE_PERIOD_TILES = 5;
 
 /** Swing side corrected by user report: +1 = leaves open toward world +z (away from the lobby), -1 = toward the lobby. The CAD arcs were never read; the earlier lobby-side guess was wrong. */
 const DOOR_SWING_SIDE = 1;
@@ -218,167 +197,6 @@ const HingeLink = ({ i, side, lz, axisX, t, h, tag, mat, box, cyl }: { i: number
 };
 
 
-/** User: natural weathering. Ochre tiles: blotchy noise darkening. Bottom panel band: grime that spreads from each joint line with a noisy reach,
- * plus dust rising from the floor and clinging to the wall. All noise wraps along U (period = canvas width) so the repeating texture stays seamless. */
-// User: "아직 이정도로 낡진 않았어 강도 낮춰" (was ochre 0.16, line 0.38, dust 0.45); then "바닥 먼지는 약간 더 세게 하고 위쪽 벽은 약간 더 약하게" (ochre 0.07 -> 0.045, dust 0.18 -> 0.26).
-// User: "위쪽도 경계선 노이즈 추가하고 pane 자체는 더 약하게" (pane 0.045 -> 0.025; tile joints get the same noisy grime as the band, a bit lighter).
-const WEATHER_OCHRE_DARKEN = 0.025;
-const WEATHER_TILE_LINE_DARKEN = 0.12;
-const WEATHER_LINE_DARKEN = 0.15;
-const WEATHER_LINE_SPREAD_M = 0.025;
-const WEATHER_DUST_M = 0.7;
-const WEATHER_DUST = [118, 106, 88] as const;
-const WEATHER_DUST_MAX = 0.26;
-
-/** Value noise on a lattice of `cell` px, periodic in x over width w (w is rounded to whole cells per period); y wraps too so offset lookups stay on the lattice. */
-const periodicNoise = (w: number, hgt: number, cell: number, seed: number) => {
-  const nx = Math.max(1, Math.round(w / cell));
-  const ny = Math.ceil(hgt / cell) + 2;
-  const lat = new Float32Array(nx * ny);
-  let s = seed >>> 0;
-  for (let i = 0; i < lat.length; i++) lat[i] = (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
-  const cx = w / nx;
-  return (x: number, y: number) => {
-    const fx = x / cx;
-    const fy = y / cell;
-    const x0 = Math.floor(fx);
-    const y0 = Math.floor(fy);
-    const tx = fx - x0;
-    const ty = fy - y0;
-    const sx = tx * tx * (3 - 2 * tx);
-    const sy = ty * ty * (3 - 2 * ty);
-    const xa = ((x0 % nx) + nx) % nx;
-    const xb = (xa + 1) % nx;
-    const ya = ((y0 % ny) + ny) % ny;
-    const r0 = ya * nx;
-    const r1 = ((ya + 1) % ny) * nx;
-    const a = lat[r0 + xa] + (lat[r0 + xb] - lat[r0 + xa]) * sx;
-    const b = lat[r1 + xa] + (lat[r1 + xb] - lat[r1 + xa]) * sx;
-    return a + (b - a) * sy;
-  };
-};
-
-const weatherWall = (g: CanvasRenderingContext2D, w: number, ph: number, top: number, greyRowPx: number, hLines: number[], vLines: number[], tileHLines: number[], tileVLines: number[]) => {
-  const img = g.getImageData(0, 0, w, ph);
-  const d = img.data;
-  const P = PANEL_PX_PER_M;
-  const big = periodicNoise(w, ph, Math.round(0.9 * P), 11);
-  const mid = periodicNoise(w, ph, Math.round(0.25 * P), 23);
-  const fine = periodicNoise(w, ph, Math.round(0.05 * P), 37);
-  const grain = periodicNoise(w, ph, 3, 53);
-  const fbm = (x: number, y: number) => big(x, y) * 0.5 + mid(x, y) * 0.3 + fine(x, y) * 0.2;
-  // Nearest joint distance per row / column inside the band (vertical seams wrap at the canvas edge).
-  const dy = new Float32Array(ph).fill(1e9);
-  for (let y = top; y < ph; y++) for (const ly of hLines) dy[y] = Math.min(dy[y], Math.abs(y - ly));
-  const dx = new Float32Array(w).fill(1e9);
-  for (let x = 0; x < w; x++) for (const lx of vLines) { const t = Math.abs(x - lx); dx[x] = Math.min(dx[x], t, w - t); }
-  const tdy = new Float32Array(ph).fill(1e9);
-  for (let y = 0; y < top; y++) for (const ly of tileHLines) tdy[y] = Math.min(tdy[y], Math.abs(y - ly));
-  const tdx = new Float32Array(w).fill(1e9);
-  for (let x = 0; x < w; x++) for (const lx of tileVLines) { const t = Math.abs(x - lx); tdx[x] = Math.min(tdx[x], t, w - t); }
-  const spread = WEATHER_LINE_SPREAD_M * P;
-  const dustH = WEATHER_DUST_M * P;
-  for (let y = greyRowPx; y < ph; y++) {
-    const inBand = y >= top;
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      let k = 1;
-      if (!inBand) {
-        const n = fbm(x, y);
-        const reach = spread * (0.4 + 1.6 * n);
-        const grime = Math.exp(-Math.min(tdy[y], tdx[x]) / reach) * (0.35 + 0.65 * fine(x, y)) * (0.6 + 0.4 * grain(x, y));
-        k = 1 - WEATHER_OCHRE_DARKEN * Math.max(0, n * 1.6 - 0.35) - 0.01 * grain(x, y) - WEATHER_TILE_LINE_DARKEN * grime;
-      } else {
-        const n = fbm(x, y);
-        const reach = spread * (0.4 + 1.6 * n);
-        const dist = Math.min(dy[y], dx[x]);
-        const grime = Math.exp(-dist / reach) * (0.35 + 0.65 * fine(x, y)) * (0.6 + 0.4 * grain(x, y));
-        k = 1 - WEATHER_LINE_DARKEN * grime;
-      }
-      let r = d[i] * k;
-      let gg = d[i + 1] * k;
-      let b = d[i + 2] * k;
-      const up = ph - y;
-      if (up < dustH * 1.6) {
-        // Dust edge height wanders with the noise; denser right at the floor, speckled by the grain.
-        const edge = dustH * (0.55 + 0.9 * mid(x, y + 997));
-        const t = Math.max(0, 1 - up / edge);
-        const a = WEATHER_DUST_MAX * t * t * (0.55 + 0.45 * fine(x + 311, y)) * (0.75 + 0.25 * grain(x + 7, y));
-        r += (WEATHER_DUST[0] - r) * a;
-        gg += (WEATHER_DUST[1] - gg) * a;
-        b += (WEATHER_DUST[2] - b) * a;
-      }
-      d[i] = r;
-      d[i + 1] = gg;
-      d[i + 2] = b;
-    }
-  }
-  g.putImageData(img, 0, 0);
-};
-
-/** Wall-face bake: the whole wall height H in one canvas; grey panel rows in the bottom band h, ochre tiles above. The canvas is one tile wide (tileW metres) and repeats along U. */
-const makeWallBakeTexture = (H: number, h: number, tileW: number, bandColor = PANEL_BASE, bandLine = PANEL_LINE) => {
-  const tw = Math.round(tileW * PANEL_PX_PER_M);
-  const w = tw * BAKE_PERIOD_TILES;
-  const ph = Math.ceil(H * PANEL_PX_PER_M);
-  const band = Math.round(h * PANEL_PX_PER_M);
-  const top = ph - band;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = ph;
-  const g = c.getContext("2d")!;
-  g.fillStyle = WALL_TILE_OCHRE;
-  g.fillRect(0, 0, w, ph);
-  g.fillStyle = bandColor;
-  g.fillRect(0, top, w, band);
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let k = 0; k < PANEL_NOISE_DOTS; k++) {
-    g.fillStyle = `rgba(0,0,0,${0.02 + rnd() * 0.03})`;
-    g.fillRect(Math.floor(rnd() * w), top + Math.floor(rnd() * band), 1 + Math.floor(rnd() * 2), 1);
-  }
-  for (let k = 0; k < PANEL_NOISE_DOTS; k++) {
-    g.fillStyle = `rgba(0,0,0,${0.02 + rnd() * 0.04})`;
-    g.fillRect(Math.floor(rnd() * w), Math.floor(rnd() * top), 1 + Math.floor(rnd() * 2), 1);
-  }
-  g.fillStyle = WALL_TILE_JOINT;
-  const tileRow = (H - h) / WALL_TILE_ROWS;
-  g.fillRect(0, 0, PANEL_LINE_PX / 2, top);
-  for (let k = 1; k < BAKE_PERIOD_TILES; k++) g.fillRect(k * tw - PANEL_LINE_PX / 2, 0, PANEL_LINE_PX, top);
-  g.fillRect(w - PANEL_LINE_PX / 2, 0, PANEL_LINE_PX / 2, top);
-  for (let k = 0; k < WALL_TILE_ROWS; k++) g.fillRect(0, Math.round(ph - (h + k * tileRow) * PANEL_PX_PER_M) - PANEL_LINE_PX / 2, w, PANEL_LINE_PX);
-  g.fillStyle = WALL_TOP_ROW_GREY;
-  g.fillRect(0, 0, w, Math.round(tileRow * PANEL_PX_PER_M) - PANEL_LINE_PX / 2);
-  g.fillStyle = bandLine;
-  const hLines: number[] = [];
-  const vLines: number[] = [];
-  const line = (zFromFloor: number) => {
-    const y = Math.round(ph - zFromFloor * PANEL_PX_PER_M);
-    hLines.push(y);
-    g.fillRect(0, y - PANEL_LINE_PX / 2, w, PANEL_LINE_PX);
-  };
-  const row = h / WALL_PANEL_ROWS;
-  line(h);
-  for (let k = 1; k < WALL_PANEL_ROWS; k++) line(k * row);
-  for (let j = 1; j < WALL_PANEL_TOP_SUBROWS; j++) line(h - row + (j * row) / WALL_PANEL_TOP_SUBROWS);
-  for (let k = 0; k * PANEL_VSEAM_TILES < BAKE_PERIOD_TILES; k++) {
-    const x = Math.round(k * PANEL_VSEAM_TILES * tw);
-    vLines.push(x);
-    if (x === 0) {
-      g.fillRect(0, top, PANEL_LINE_PX / 2, band);
-      g.fillRect(w - PANEL_LINE_PX / 2, top, PANEL_LINE_PX / 2, band);
-    } else g.fillRect(x - PANEL_LINE_PX / 2, top, PANEL_LINE_PX, band);
-  }
-  const tileHLines = Array.from({ length: WALL_TILE_ROWS }, (_, k) => Math.round(ph - (h + k * tileRow) * PANEL_PX_PER_M));
-  const tileVLines = Array.from({ length: BAKE_PERIOD_TILES }, (_, k) => k * tw);
-  weatherWall(g, w, ph, top, Math.round(tileRow * PANEL_PX_PER_M), hLines, vLines, tileHLines, tileVLines);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
-};
-
 type Run = { cx: number; cz: number; len: number; angle: number };
 
 const run = (a: [number, number], b: [number, number], m: number): Run => {
@@ -404,34 +222,27 @@ export const Building = ({ data, mode }: Props) => {
   const grooveMat = useMemo(() => new THREE.MeshStandardMaterial({ color: GROOVE_BROWN, roughness: 0.65 }), []);
   const handleMat = useMemo(() => new THREE.MeshStandardMaterial({ color: "#d8d8d8", metalness: 0.6, roughness: 0.3 }), []);
   useEffect(() => () => roadWallMat.dispose(), [roadWallMat]);
+  const dir = bakedDir(data.id);
+  const wallTex = useTextureFile(s && mode !== "drone" ? dir + BAKED.wall : null, WALL_FACE);
+  const cornerTex = useTextureFile(s && mode !== "drone" ? dir + BAKED.wallCorner : null, WALL_FACE);
+  const wallFaces = wallTex && cornerTex ? { wall: wallTex, wallCorner: cornerTex } : null;
   const bake = useMemo(() => {
     if (!s || mode === "drone") return null;
-    const doorH = s.walls.find((w) => w.side === "exit-door")?.heightM;
-    const leaf = s.exits?.[0]?.doors[0];
-    if (!doorH || !leaf) return null;
-    const leafW = (Math.hypot(leaf.b[0] - leaf.a[0], leaf.b[1] - leaf.a[1]) * m) / 2;
-    // User: tile joints fall exactly on the outer ends of the textured wall run (walls[0]'s left end, walls[1]'s right end):
-    // the run holds a whole number of tiles, each stretched slightly from the door-leaf width, and U is measured from the run's start.
+    const tiling = wallTiling(s, m);
+    if (!tiling || !wallFaces) return null;
+    const { doorH, originU, tileW } = tiling;
     const near = (p: [number, number], q: [number, number]) => Math.abs(p[0] - q[0]) < 0.5 && Math.abs(p[1] - q[1]) < 0.5;
     const along = (a: [number, number], b: [number, number], p: [number, number]) => {
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       return ((p[0] * (b[0] - a[0]) + p[1] * (b[1] - a[1])) / len) * m;
     };
-    const ends = s.walls
-      .filter((w, i) => TEXTURED_WALLS.has(i) && w.side !== "exit-door")
-      .flatMap((w) => [along(w.a, w.b, w.a) - w.thicknessM / 2, along(w.a, w.b, w.b) + w.thicknessM / 2]);
-    const originU = ends.length ? Math.min(...ends) : 0;
-    const runSpan = ends.length ? Math.max(...ends) - originU : 0;
-    // User: one tile fewer than fits at the leaf width, then 1.25x wider (rounded to a whole tile count so both ends stay joints).
-    const tileW = runSpan > 0 ? runSpan / Math.max(1, Math.round((Math.floor(runSpan / leafW) - WALL_TILE_FEWER) / WALL_TILE_WIDEN)) : leafW;
     const base = CAD_ONLY ? wallMat : roadWallMat;
     const out = new Map<string, { mats: THREE.Material[]; tex: THREE.Texture; back: THREE.Texture; y0: number; seg?: [[number, number], [number, number]]; geo?: THREE.BufferGeometry; runs?: Run[] }>();
     // One pattern over the whole wall line: V spans floor..H for every piece (a head shows only its y0..y1 slice),
     // U is metres along the line from a shared origin, so rows and tile joints run on across pieces.
     const H = s.ceilingM;
-    // One canvas for every piece: clones share its image, so it uploads once.
-    const bakeTex = makeWallBakeTexture(H, Math.min(doorH, H), tileW);
-    const cornerTex = makeWallBakeTexture(H, Math.min(doorH, H), tileW, CORNER_PANEL_BASE, CORNER_PANEL_LINE);
+    // One image for every piece (drawn by `npm run bake`, see bake.ts drawWallBakes): clones share it, so it uploads once.
+    const { wall: bakeTex, wallCorner: cornerTex } = wallFaces;
     const period = tileW * BAKE_PERIOD_TILES;
     const add = (key: string, a: [number, number], b: [number, number], ext: number, y0: number, y1: number, org = originU, src = bakeTex) => {
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1185,7 +996,7 @@ export const Building = ({ data, mode }: Props) => {
       out.set("bayCover", { mats: [bmat, bmat, bmat, bmat, bmat, bmat], tex: btex, back: btex, y0: lidY, geo: bgeo });
     }
     return out;
-  }, [s, m, mode, wallMat, roadWallMat]);
+  }, [s, m, mode, wallMat, roadWallMat, wallTex, cornerTex]);
   useEffect(() => () => bake?.forEach((b) => (b.tex.dispose(), b.back.dispose(), b.mats[4].dispose(), b.mats[5].dispose())), [bake]);
   if (!s) return null;
   const drone = mode === "drone";

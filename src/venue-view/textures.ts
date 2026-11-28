@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import * as THREE from "three";
 
 /**
@@ -152,4 +153,35 @@ export const makeCeilingTexture = (widthM: number, depthM: number, anisotropy: n
   ctx.fillStyle = "#8a8f97";
   for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) ctx.fillRect(i * cell - 4, j * cell - 4, 8, 8);
   return finish(canvas, widthM / CEILING_TILE_M, depthM / CEILING_TILE_M, anisotropy);
+};
+
+/**
+ * An sRGB, mipmapped texture loaded from `url` (null: none), with `opts` applied before its first upload; null until it
+ * loads, and on failure (logged). Disposed when the url changes or the caller unmounts.
+ */
+export const useTextureFile = (url: string | null, opts: { wrapS?: THREE.Wrapping; anisotropy?: number } = {}) => {
+  const [tex, setTex] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    let loaded: THREE.Texture | null = null;
+    new THREE.TextureLoader().loadAsync(url).then(
+      (t) => {
+        loaded = t;
+        t.colorSpace = THREE.SRGBColorSpace;
+        if (opts.wrapS !== undefined) t.wrapS = opts.wrapS;
+        if (opts.anisotropy !== undefined) t.anisotropy = opts.anisotropy;
+        if (live) setTex(t);
+        else t.dispose();
+      },
+      (err) => console.warn(`baked texture failed to load: ${url} (run \`npm run bake\`)`, err),
+    );
+    return () => {
+      live = false;
+      loaded?.dispose();
+      setTex(null);
+    };
+    // opts is read once per load: callers pass constants.
+  }, [url]);
+  return tex;
 };

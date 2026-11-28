@@ -5,3 +5,5 @@ dist
 # Baked from KINTEX photos whose licence is unchecked; rebuild locally with `npm run textures:kintex`.
 public/maps/*/textures/
 .amp/portals/*
+# Drawn by `npm run bake` (runs before dev and build).
+public/maps/*/baked/

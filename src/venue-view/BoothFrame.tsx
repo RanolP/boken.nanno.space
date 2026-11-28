@@ -10,6 +10,7 @@ import { useAimBooth } from "./roadInteract";
 import { faceWalker } from "./labelFit";
 import { INK_DARK, INK_LIGHT, WALLS, inkOn, logoPlate, logoSamples, type Ink } from "./contrast";
 import { POST_M, boothPosts, rectOf, type ViewMode } from "./walk";
+import { BAKED, FONT, bakedDir, drawAtlas, fontUrl, packAtlas, type Tile, type UvOf } from "./bake.ts";
 
 /**
  * Booths, drawn the standard way for text on a surface: every surface that carries text or a logo is ONE opaque mesh
@@ -34,12 +35,11 @@ interface BoothsProps {
   onSelect: (code: string | null) => void;
 }
 
-/** Loaded logo image per booth code; null until every logo has loaded or failed, so each atlas is drawn once with them. */
-type Logos = Map<string, { img: HTMLImageElement; aspect: number }>;
+/** Logo image per booth code; null until the logo sheet has loaded or failed (then empty), so each atlas is drawn once, with them. */
+type Logos = Map<string, { img: HTMLCanvasElement; aspect: number }>;
+/** `npm run bake`'s logos.json: each logo's [x, y, w, h] in logos.webp and its source aspect ratio. */
+type LogoSheet = { width: number; height: number; logos: Record<string, { rect: [number, number, number, number]; aspect: number }> };
 
-/** Noto Sans KR Bold subset (woff: troika cannot read woff2). Regenerate with `npm run font`. Also drawn into canvases. */
-export const fontUrl = "/fonts/boken-labels.woff";
-export const FONT = "boken-labels";
 
 export const BOOTH_H = 3;
 /** Road-view fascia band: height, thickness, and its centre height (hanging just below the post tops). Meters. */
@@ -56,13 +56,10 @@ const FASCIA_TEXT_MIN = 0.12;
 const SIGN_LIFT = 1.2;
 const SIGN_H = 2.4;
 const SIGN_W = 6;
-/** Atlas texels per meter to start from; lowered until the atlas fits ATLAS_W square. */
+/** Atlas texels per meter to start from; lowered until the atlas fits 4096 square (bake.ts packAtlas). */
 const FASCIA_DENSITY = 256;
 const TOP_DENSITY = 64;
 const SIGN_DENSITY = 96;
-const ATLAS_W = 4096;
-/** Texels of the tile's own background drawn around it, so mip levels do not bleed a neighbour in. */
-const GUTTER = 6;
 
 const NAME_LINE_H = 1.15;
 /** Shell-scheme aluminium post: light, slightly glossy, and dielectric (a metal needs an environment map to read as anything). */
@@ -72,7 +69,7 @@ const NO_RAYCAST = () => null;
 export const Booths = ({ data, booths, selected, view, onSelect }: BoothsProps) => {
   const m = data.metersPerPx;
   const font = useLabelFont();
-  const logos = useLogoImages(data.booths);
+  const logos = useLogoImages(data.id);
   const sel = booths.find((b) => b.code === selected);
   const aimCode = useAimBooth();
   const aimed = view === "road" ? booths.find((b) => b.code === aimCode) : undefined;
@@ -136,7 +133,7 @@ const DRONE_SIDE_TRIS = 8;
 const DroneBooths = ({ data, booths, font, logos, pick }: PartProps) => {
   const m = data.metersPerPx;
   const gl = useThree((s) => s.gl);
-  const atlas = useMemo(() => (font ? topAtlas(data, booths, logos, gl) : null), [data, booths, logos, font, gl]);
+  const atlas = useMemo(() => (font && logos ? topAtlas(data, booths, logos, gl) : null), [data, booths, logos, font, gl]);
   useEffect(() => () => atlas?.tex.dispose(), [atlas]);
   const geom = useMemo(() => {
     const g = new QuadBuilder();
@@ -275,7 +272,7 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
     pm.computeBoundingSphere();
   }, [standard, m]);
 
-  const fascia = useMemo(() => (font ? fasciaAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
+  const fascia = useMemo(() => (font && logos ? fasciaAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
   useEffect(() => () => fascia?.atlas.tex.dispose(), [fascia]);
   const geom = useMemo(() => fasciaGeometry(data, standard, fascia), [data, standard, fascia]);
   useEffect(() => () => geom.dispose(), [geom]);
@@ -286,14 +283,14 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
 
   // Counter boxes: the same copy layout on a shrunk booth, in an atlas of its own (the fascia's is left as it is).
   const boxes = useMemo(() => standard.map((b) => boxOf(b, m)), [standard, m]);
-  const boxCopy = useMemo(() => (font ? fasciaAtlas(data, boxes, logos, gl) : null), [data, boxes, logos, font, gl]);
+  const boxCopy = useMemo(() => (font && logos ? fasciaAtlas(data, boxes, logos, gl) : null), [data, boxes, logos, font, gl]);
   useEffect(() => () => boxCopy?.atlas.tex.dispose(), [boxCopy]);
   const boxGeom = useMemo(() => boxGeometry(data, boxes, boxCopy), [data, boxes, boxCopy]);
   useEffect(() => () => boxGeom.dispose(), [boxGeom]);
   const boxMat = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, map: boxCopy?.atlas.tex ?? null }), [boxCopy]);
   useEffect(() => () => boxMat.dispose(), [boxMat]);
 
-  const signs = useMemo(() => (font ? signAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
+  const signs = useMemo(() => (font && logos ? signAtlas(data, standard, logos, gl) : null), [data, standard, logos, font, gl]);
   useEffect(() => () => signs?.atlas.tex.dispose(), [signs]);
   // Cut-out (alpha test), not blended: the rounded plate's corners are the only transparent texels.
   const signMat = useMemo(() => (signs ? new THREE.MeshBasicMaterial({ map: signs.atlas.tex, alphaTest: 0.5, toneMapped: false }) : null), [signs]);
@@ -613,72 +610,21 @@ const Billboard = ({ booth: b, m, size, uv, material }: { booth: Booth; m: numbe
 
 /* ---------------------------------------------------------------- atlas ---------------------------------------------------------------- */
 
-/** One atlas tile: size in texels, background drawn under it and into its gutter (null: transparent), and its content. */
-export type Tile = {
-  w: number;
-  h: number;
-  bg: string | null;
-  draw: (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => void;
-};
-/** Atlas uv of the point (fx, fy) in tile i, fx/fy 0..1 from the tile's top-left. */
-type UvOf = (fx: number, fy: number) => [number, number];
 type UV4 = [[number, number], [number, number], [number, number], [number, number]];
 
-/**
- * Shelf-packs tiles into a canvas ATLAS_W wide and uploads it as an sRGB, mipmapped, anisotropic texture. Tiles are
- * made at `density` texels per meter, lowered until the atlas is at most ATLAS_W tall.
- */
-export const buildAtlas = (gl: THREE.WebGLRenderer, density: number, make: (dens: number) => Tile[]) => {
-  for (let dens = density; ; dens *= 0.85) {
-    const tiles = make(dens).map((t) => ({ ...t, w: Math.max(1, Math.ceil(t.w)), h: Math.max(1, Math.ceil(t.h)) }));
-    const order = tiles.map((_, i) => i).sort((a, b) => tiles[b].h - tiles[a].h);
-    const at: { x: number; y: number }[] = [];
-    let x = 0;
-    let y = 0;
-    let row = 0;
-    for (const i of order) {
-      const w = tiles[i].w + 2 * GUTTER;
-      const h = tiles[i].h + 2 * GUTTER;
-      if (x + w > ATLAS_W) {
-        y += row;
-        x = 0;
-        row = 0;
-      }
-      at[i] = { x: x + GUTTER, y: y + GUTTER };
-      x += w;
-      row = Math.max(row, h);
-    }
-    const H = y + row;
-    if (H > ATLAS_W && dens > 4) continue;
-    const canvas = Object.assign(document.createElement("canvas"), { width: ATLAS_W, height: Math.ceil(H / 4) * 4 });
-    const ctx = canvas.getContext("2d")!;
-    tiles.forEach((t, i) => {
-      const p = at[i];
-      if (t.bg) {
-        ctx.fillStyle = t.bg;
-        ctx.fillRect(p.x - GUTTER, p.y - GUTTER, t.w + 2 * GUTTER, t.h + 2 * GUTTER);
-      }
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(p.x, p.y, t.w, t.h);
-      ctx.clip();
-      t.draw(ctx, p.x, p.y, t.w, t.h);
-      ctx.restore();
-    });
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = gl.capabilities.getMaxAnisotropy();
-    // Never redrawn, so the canvas is freed once the GPU has the texture: mobile Safari caps the total canvas memory a
-    // page holds (a few hundred MB), and these atlases are 30 to 50 MB each.
-    const [cw, ch] = [canvas.width, canvas.height];
-    tex.onUpdate = () => {
-      canvas.width = canvas.height = 0;
-    };
-    const uv =
-      (i: number): UvOf =>
-      (fx, fy) => [(at[i].x + fx * tiles[i].w) / cw, 1 - (at[i].y + fy * tiles[i].h) / ch];
-    return { tex, uv, dens };
-  }
+/** Packs and draws the tiles (bake.ts packAtlas/drawAtlas) and uploads them as an sRGB, mipmapped, anisotropic texture. */
+const buildAtlas = (gl: THREE.WebGLRenderer, density: number, make: (dens: number) => Tile[]) => {
+  const pack = packAtlas(density, make);
+  const canvas = drawAtlas((width, height) => Object.assign(document.createElement("canvas"), { width, height }), pack) as HTMLCanvasElement;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = gl.capabilities.getMaxAnisotropy();
+  // Never redrawn, so the canvas is freed once the GPU has the texture: mobile Safari caps the total canvas memory a
+  // page holds (a few hundred MB), and these atlases are 30 to 50 MB each.
+  tex.onUpdate = () => {
+    canvas.width = canvas.height = 0;
+  };
+  return { tex, uv: pack.uv, dens: pack.dens };
 };
 
 /** Text lines centred on cy, each `px` tall, in the ink's colour over its halo (stroked first) when it has one. */
@@ -770,30 +716,33 @@ export const useLabelFont = () => {
 };
 
 /** Every booth logo, resolved once all have loaded or failed (a failed one is left out and its booth shows its name). */
-const useLogoImages = (booths: Booth[]) => {
+const useLogoImages = (mapId: string) => {
   const [logos, setLogos] = useState<Logos | null>(null);
   useEffect(() => {
     let live = true;
-    const want = booths.filter((b) => b.logo);
-    Promise.allSettled(
-      want.map(async (b) => {
-        const img = new Image();
-        img.src = b.logo!;
-        try {
-          await img.decode();
-        } catch (err) {
-          console.warn(`booth logo failed to load: ${b.logo}`, err);
-          throw err;
-        }
-        return [b.code, { img, aspect: img.naturalWidth / img.naturalHeight }] as const;
-      }),
-    ).then((rs) => {
-      if (live) setLogos(new Map(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))));
-    });
+    // One sheet holds every logo (`npm run bake`); each is cut back out into its own small canvas for the atlases.
+    const dir = bakedDir(mapId);
+    const sheet = new Image();
+    sheet.src = dir + BAKED.logos;
+    Promise.all([fetch(dir + BAKED.logoRects).then((r) => r.json() as Promise<LogoSheet>), sheet.decode()])
+      .then(([{ logos: rects }]) =>
+        Object.entries(rects).map(([code, { rect: [x, y, w, h], aspect }]) => {
+          const img = Object.assign(document.createElement("canvas"), { width: w, height: h });
+          img.getContext("2d")!.drawImage(sheet, x, y, w, h, 0, 0, w, h);
+          return [code, { img, aspect }] as const;
+        }),
+      )
+      .catch((err) => {
+        console.warn(`booth logos failed to load from ${dir} (run \`npm run bake\`); booths show their names`, err);
+        return [];
+      })
+      .then((entries) => {
+        if (live) setLogos(new Map(entries));
+      });
     return () => {
       live = false;
     };
-  }, [booths]);
+  }, [mapId]);
   return logos;
 };
 

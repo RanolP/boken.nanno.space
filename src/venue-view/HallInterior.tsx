@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { MapData } from "../maps/types";
 import { type HallRect, useHallProbes } from "./Environment";
 import { debug } from "./DebugInspector";
-import type { Decal } from "./Scene";
+import type { Decal } from "./bake.ts";
 import { CEILING_TILE_M, makeCeilingTexture, makeFloorTexture } from "./textures";
 
 interface Props {

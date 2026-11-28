@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { MapData } from "../maps/types";
-import { AREA_STYLE } from "./Scene";
+import { AREA_STYLE } from "./bake.ts";
 import type { Pose } from "./walk";
 
 type Booth = MapData["booths"][number];

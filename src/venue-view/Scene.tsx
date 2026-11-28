@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { stageKey, stageOfArea, type AreaKind, type MapData } from "../maps/types";
@@ -75,7 +75,12 @@ export const Scene = ({ data, booths, selected, flyKey, view, input, pose, onSel
       camera={{ fov: 45, near: 0.5, far: 3000 }}
       aria-label="3D 지도 / 3D map"
       onPointerMissed={() => onSelect(null)}
+      // Reading a program's info log waits for it to finish compiling; dev builds keep the check for its error messages.
+      onCreated={({ gl }) => {
+        gl.debug.checkShaderErrors = import.meta.env.DEV;
+      }}
     >
+      <ShaderGate />
       <PerformanceMonitor
         factor={1}
         flipflops={4}
@@ -104,6 +109,36 @@ export const Scene = ({ data, booths, selected, flyKey, view, input, pose, onSel
       )}
     </Canvas>
   );
+};
+
+/**
+ * Draws each frame itself (a positive-priority useFrame turns off r3f's own render) and holds the last frame while
+ * new shaders compile: when the scene holds a material it has not seen, compileAsync builds every program it needs in
+ * parallel (KHR_parallel_shader_compile) and rendering resumes once all are ready, instead of the next render
+ * compiling them one by one on the main thread. Booth atlases, baked textures and view switches add materials over
+ * time, so each new batch goes through the same wait. Only where the browser compiles in parallel.
+ */
+const ShaderGate = () => {
+  const seen = useMemo(() => new WeakSet<THREE.Material>(), []);
+  const compiling = useRef(false);
+  useFrame(({ gl, scene, camera }) => {
+    // Without the extension (most Android GPUs, Firefox) compileAsync compiles serially, and up front for objects not
+    // yet in view: plain rendering compiles less, later.
+    if (!gl.extensions.has("KHR_parallel_shader_compile")) return gl.render(scene, camera);
+    if (compiling.current) return;
+    const fresh: THREE.Material[] = [];
+    scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material;
+      if (mat) for (const x of Array.isArray(mat) ? mat : [mat]) if (!seen.has(x)) fresh.push(x);
+    });
+    if (fresh.length === 0) return gl.render(scene, camera);
+    compiling.current = true;
+    void gl.compileAsync(scene, camera).then(() => {
+      for (const x of fresh) seen.add(x);
+      compiling.current = false;
+    });
+  }, 1);
+  return null;
 };
 
 /* ---------------------------------------------------------------- areas ---------------------------------------------------------------- */

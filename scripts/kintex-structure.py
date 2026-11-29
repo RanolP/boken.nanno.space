@@ -437,7 +437,7 @@ PILLAR_BACK, PILLAR_FRONT, PILLAR_HALF = 1450.0, 100.0, 400.0  # mm, from the 2-
 MIN_DOOR = 1500.0
 # Halls whose exit is modelled in road view (src/venue-view/HallExit.tsx MODELLED_HALLS); only these get
 # collision walls, so the walker is never stopped by a door it cannot see.
-MODELLED_EXIT_HALLS = {1}
+MODELLED_EXIT_HALLS = {1, 2}
 
 
 def exit_entities(msp):

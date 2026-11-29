@@ -65,8 +65,9 @@ const WALL0_TEX_OPENINGS = new Set([53, 52]);
 const TEXTURED_OPENINGS = new Set([0]);
 /** User: from the bottom of ochre row 0 (first asked from row 1, then row 0 filled as a copy of row 1) up, the pattern runs on past walls[1] to walls[2]: those walls are split there
  * (plain below, baked above) and these openings get a baked head from that height to the ceiling. */
-const EXTENDED_WALLS = new Set([2]);
-const EXTENDED_OPENINGS = new Set([1]);
+// User: Hall 2's entrance matches Hall 1's: its lobby wall (walls[3..5]) and its three openings (openings[2..4]) get the same treatment.
+const EXTENDED_WALLS = new Set([2, 3, 4, 5]);
+const EXTENDED_OPENINGS = new Set([1, 2, 3, 4]);
 /** User: walls[67], then walls[66] and walls[65] (the hall-1 end walls chained back from walls[0]'s left end) take the same full-height bake with the brown-grey band;
  * U runs back along the chain from walls[0]'s start so the tiles continue around each corner. Order = chain order from walls[0]. */
 // User: walls[64..59] (the rest of the hall-1 end wall, split by openings[54..59]) join the merged wall the same way; the
@@ -81,11 +82,16 @@ const SHUTTER_GREY = "#b9bcbf";
 const SHUTTER_LINTEL_SLATS = 3;
 const SHUTTER_LINTEL_OUT_M = 0.08;
 const SHUTTER_LINTEL_GREY = "#a5a29b";
-/** User sketch #5 (entrance elevation + plan): two right-triangle prisms at openings[ENTRANCE_PRISM_OPENING], one per ochre row in ENTRANCE_PRISM_ROWS
+/** User sketch #5 (entrance elevation + plan): two right-triangle prisms at each ENTRANCES opening, one per ochre row in ENTRANCE_PRISM_ROWS
  * (row 0 = lowest above the door band; 1 = the row right above the opening, 5 = the top grey row). Plan: right angle at the opening's left end
  * on the hall-side face, one leg along the wall to a tile joint past the opening's right end, the other leg into the hall.
- * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). */
-const ENTRANCE_PRISM_OPENING = 1;
+ * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). `label` is the hall number on the panel. */
+const ENTRANCES = [
+  { opening: 1, label: "1" },
+  // User: Hall 2's entrance in Hall 1's style. Its middle opening; the drawing's canopy over Hall 2's bay is Hall 1's shifted by one hall.
+  { opening: 3, label: "2" },
+];
+const ENTRANCE_REFS = ENTRANCES.map(({ opening }) => `structure.openings[${opening}]`).join(", ");
 // User: the upper prism moved down one row (was 5, the grey top row).
 const ENTRANCE_PRISM_ROWS = [1, 4];
 // User: depth reduced a little (was 2.4).
@@ -130,8 +136,7 @@ const POSTER_SHAYA_SRC = "/maps/agf-2026/banner/shaya-ld.webp";
 const ENTRANCE_PANEL_OFFSET_M = 0;
 const ENTRANCE_PANEL_THICK_M = 0.12; // User: a little thicker (was 0.03, then 0.08).
 const ENTRANCE_PANEL_COLOR = "#3a8fe0"; // User: pure blue, then "more sky blue".
-/** User: big "1" on the panel with a little padding; padding is a fraction of the side, text colour a placeholder. */
-const ENTRANCE_PANEL_TEXT = "1";
+/** User: big hall number on the panel with a little padding; padding is a fraction of the side, text colour a placeholder. */
 const ENTRANCE_PANEL_TEXT_COLOR = "#ffffff";
 const ENTRANCE_PANEL_PADDING = 0.1;
 /** Paint texture on the panel: colour variation (fraction of brightness) and normal-map relief strength; both placeholders. */
@@ -418,17 +423,11 @@ export const Building = ({ data, mode }: Props) => {
       if (e) e.seg = [a0, w0.b];
     }
     // Entrance prisms (sketch #5). User: they stand on the hall side (inside, -z of the lobby wall line), not the lobby.
-    const op = s.openings[ENTRANCE_PRISM_OPENING];
-    if (op) {
+    const ents = ENTRANCES.flatMap(({ opening, label }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, k }] : []));
+    if (ents.length) {
       const t = 0.4;
-      // User: mirrored left-right (sketch is seen from the hall): right angle at the opening's +x end, the wall leg runs to -x past its other end.
-      const x0 = Math.max(op.a[0], op.b[0]) * m;
-      const target = Math.min(op.a[0], op.b[0]) * m - ENTRANCE_PRISM_OVERRUN_M;
       // Snap the far end to a tile joint: joints sit at u = shift + k * tileW, u measured from originU along +x.
       const shift = tileW * WALL_TILE_SHIFT;
-      // User: end point moved one tile left as seen from the hall (+x).
-      const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + tileW;
-      const zf = op.a[1] * m - t / 2;
       const cut = Math.min(doorH, H);
       const row = (H - cut) / WALL_TILE_ROWS;
       const pos: number[] = [];
@@ -437,148 +436,160 @@ export const Building = ({ data, mode }: Props) => {
       const fronts: [number[][], number][] = [];
       // Open ends of the striped metal (end-face plane x, face line z, rows span ya..yb with n tile rows, sx = end-face normal sign) for the profile caps.
       const frontEnds: { x: number; z: number; ya: number; yb: number; n: number; sx: number }[] = [];
-      // User: the two boxes are one -- the rows between them are filled, so a single box spans the lowest to the highest prism row; the prisms stay two.
-      {
-        const ya = cut + Math.min(...ENTRANCE_PRISM_ROWS) * row;
-        const yb = cut + (Math.max(...ENTRANCE_PRISM_ROWS) + 1) * row;
-        const w2x = Math.max(s.walls[2].a[0], s.walls[2].b[0]) * m;
-        const xe = originU + shift + (Math.floor((w2x - originU - shift) / tileW) - ENTRANCE_BOX_TILES + 2) * tileW;
-        // User: "너비 절반만 오른쪽으로" = the box keeps its start and is cut to half that length (its far end moves right in hall view, -x).
-        const xeHalf = x0 + (xe - x0) / 2 - Math.sign(xe - x0) * 4 * tileW; // User: "4칸만 더 줄여봐" = 4 more tiles shorter.
-        const zb = zf - ENTRANCE_PRISM_DEPTH_M;
-        const Q = [[x0, zf], [x0, zb], [xeHalf, zb], [xeHalf, zf]];
-        tri([[Q[0][0], yb, Q[0][1]], [Q[1][0], yb, Q[1][1]], [Q[2][0], yb, Q[2][1]]]);
-        tri([[Q[0][0], yb, Q[0][1]], [Q[2][0], yb, Q[2][1]], [Q[3][0], yb, Q[3][1]]]);
-        tri([[Q[0][0], ya, Q[0][1]], [Q[2][0], ya, Q[2][1]], [Q[1][0], ya, Q[1][1]]]);
-        tri([[Q[0][0], ya, Q[0][1]], [Q[3][0], ya, Q[3][1]], [Q[2][0], ya, Q[2][1]]]);
-        // Sides: between the prism rows the x = x0 face is exposed; behind each prism it is hidden inside it (the prism skips that leg).
-        // The hall-facing front (Q[1] -> Q[2], z = zb) is its own striped metal mesh below.
-        fronts.push([[[Q[1][0], ya, Q[1][1]], [Q[2][0], ya, Q[2][1]], [Q[2][0], yb, Q[2][1]], [Q[1][0], yb, Q[1][1]]], Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1]);
-        frontEnds.push({ x: Q[2][0], z: Q[2][1], ya, yb, n: Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1, sx: Math.sign(xe - x0) });
-        // User: the start end (x = x0, by the "1" panel) also shows between the two prisms, so it gets the same profile cap there.
-        frontEnds.push({ x: Q[1][0], z: Q[1][1], ya: ya + row, yb: yb - row, n: Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1 - 2, sx: -Math.sign(xe - x0) });
-        for (const [A, B] of [[Q[0], Q[1]], [Q[2], Q[3]], [Q[3], Q[0]]]) {
-          tri([[A[0], ya, A[1]], [B[0], ya, B[1]], [B[0], yb, B[1]]]);
-          tri([[A[0], ya, A[1]], [B[0], yb, B[1]], [A[0], yb, A[1]]]);
+      // Box length along the wall, set on Hall 1's entrance (against walls[2]); later entrances repeat it.
+      let boxLen: number | undefined;
+      const spans = ents.map(({ op, label, k: key }) => {
+        // User: mirrored left-right (sketch is seen from the hall): right angle at the opening's +x end, the wall leg runs to -x past its other end.
+        const x0 = Math.max(op.a[0], op.b[0]) * m;
+        const target = Math.min(op.a[0], op.b[0]) * m - ENTRANCE_PRISM_OVERRUN_M;
+        // User: end point moved one tile left as seen from the hall (+x).
+        const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + tileW;
+        const zf = op.a[1] * m - t / 2;
+        // User: the two boxes are one -- the rows between them are filled, so a single box spans the lowest to the highest prism row; the prisms stay two.
+        {
+          const ya = cut + Math.min(...ENTRANCE_PRISM_ROWS) * row;
+          const yb = cut + (Math.max(...ENTRANCE_PRISM_ROWS) + 1) * row;
+          const w2x = Math.max(s.walls[2].a[0], s.walls[2].b[0]) * m;
+          const xe = originU + shift + (Math.floor((w2x - originU - shift) / tileW) - ENTRANCE_BOX_TILES + 2) * tileW;
+          // User: "너비 절반만 오른쪽으로" = the box keeps its start and is cut to half that length (its far end moves right in hall view, -x).
+          boxLen ??= (xe - x0) / 2 - Math.sign(xe - x0) * 4 * tileW; // User: "4칸만 더 줄여봐" = 4 more tiles shorter.
+          const xeHalf = x0 + boxLen;
+          const zb = zf - ENTRANCE_PRISM_DEPTH_M;
+          const Q = [[x0, zf], [x0, zb], [xeHalf, zb], [xeHalf, zf]];
+          tri([[Q[0][0], yb, Q[0][1]], [Q[1][0], yb, Q[1][1]], [Q[2][0], yb, Q[2][1]]]);
+          tri([[Q[0][0], yb, Q[0][1]], [Q[2][0], yb, Q[2][1]], [Q[3][0], yb, Q[3][1]]]);
+          tri([[Q[0][0], ya, Q[0][1]], [Q[2][0], ya, Q[2][1]], [Q[1][0], ya, Q[1][1]]]);
+          tri([[Q[0][0], ya, Q[0][1]], [Q[3][0], ya, Q[3][1]], [Q[2][0], ya, Q[2][1]]]);
+          // Sides: between the prism rows the x = x0 face is exposed; behind each prism it is hidden inside it (the prism skips that leg).
+          // The hall-facing front (Q[1] -> Q[2], z = zb) is its own striped metal mesh below.
+          fronts.push([[[Q[1][0], ya, Q[1][1]], [Q[2][0], ya, Q[2][1]], [Q[2][0], yb, Q[2][1]], [Q[1][0], yb, Q[1][1]]], Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1]);
+          frontEnds.push({ x: Q[2][0], z: Q[2][1], ya, yb, n: Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1, sx: Math.sign(xeHalf - x0) });
+          // User: the start end (x = x0, by the hall-number panel) also shows between the two prisms, so it gets the same profile cap there.
+          frontEnds.push({ x: Q[1][0], z: Q[1][1], ya: ya + row, yb: yb - row, n: Math.max(...ENTRANCE_PRISM_ROWS) - Math.min(...ENTRANCE_PRISM_ROWS) + 1 - 2, sx: -Math.sign(xeHalf - x0) });
+          for (const [A, B] of [[Q[0], Q[1]], [Q[2], Q[3]], [Q[3], Q[0]]]) {
+            tri([[A[0], ya, A[1]], [B[0], ya, B[1]], [B[0], yb, B[1]]]);
+            tri([[A[0], ya, A[1]], [B[0], yb, B[1]], [A[0], yb, A[1]]]);
+          }
         }
-      }
-      for (const r of ENTRANCE_PRISM_ROWS) {
-        const ya = cut + r * row;
-        const yb = ya + row;
-        const P = [[x0, zf], [x1, zf], [x0, zf - ENTRANCE_PRISM_DEPTH_M]];
-        tri([[P[0][0], yb, P[0][1]], [P[2][0], yb, P[2][1]], [P[1][0], yb, P[1][1]]]);
-        tri([[P[0][0], ya, P[0][1]], [P[1][0], ya, P[1][1]], [P[2][0], ya, P[2][1]]]);
-        // User: the prism's hall-facing slope (P[1] -> P[2]) is the same striped metal as the box front.
-        fronts.push([[[P[1][0], ya, P[1][1]], [P[2][0], ya, P[2][1]], [P[2][0], yb, P[2][1]], [P[1][0], yb, P[1][1]]], 1]);
-        // Skip the prism's x = x0 leg (P[2] -> P[0]): the box continues past it; the slope is in `fronts`.
-        for (let k = 0; k < 1; k++) {
-          const A = P[k];
-          const B = P[(k + 1) % 3];
-          tri([[A[0], ya, A[1]], [B[0], ya, B[1]], [B[0], yb, B[1]]]);
-          tri([[A[0], ya, A[1]], [B[0], yb, B[1]], [A[0], yb, A[1]]]);
+        for (const r of ENTRANCE_PRISM_ROWS) {
+          const ya = cut + r * row;
+          const yb = ya + row;
+          const P = [[x0, zf], [x1, zf], [x0, zf - ENTRANCE_PRISM_DEPTH_M]];
+          tri([[P[0][0], yb, P[0][1]], [P[2][0], yb, P[2][1]], [P[1][0], yb, P[1][1]]]);
+          tri([[P[0][0], ya, P[0][1]], [P[1][0], ya, P[1][1]], [P[2][0], ya, P[2][1]]]);
+          // User: the prism's hall-facing slope (P[1] -> P[2]) is the same striped metal as the box front.
+          fronts.push([[[P[1][0], ya, P[1][1]], [P[2][0], ya, P[2][1]], [P[2][0], yb, P[2][1]], [P[1][0], yb, P[1][1]]], 1]);
+          // Skip the prism's x = x0 leg (P[2] -> P[0]): the box continues past it; the slope is in `fronts`.
+          for (let k = 0; k < 1; k++) {
+            const A = P[k];
+            const B = P[(k + 1) % 3];
+            tri([[A[0], ya, A[1]], [B[0], ya, B[1]], [B[0], yb, B[1]]]);
+            tri([[A[0], ya, A[1]], [B[0], yb, B[1]], [A[0], yb, A[1]]]);
+          }
         }
-      }
-      // User sketch #7: a flat x-by-x square on the box front, against its open end at x0, spanning the gap rows between the two prisms
-      // (x = one tile row). It floats ENTRANCE_PANEL_OFFSET_M proud of the striped face; colour is a placeholder.
-      {
-        const lo = Math.min(...ENTRANCE_PRISM_ROWS) + 1;
-        const hi = Math.max(...ENTRANCE_PRISM_ROWS);
-        // User: x = one ochre tile row high; top edge stays under the upper prism (as sketched).
-        const side = row;
-        if (hi > lo) {
-          const zb = zf - ENTRANCE_PRISM_DEPTH_M - ENTRANCE_PANEL_OFFSET_M;
-          const yb = cut + hi * row;
-          const ya = yb - side;
-          // User: it is a panel, so it has a little depth: a slab ENTRANCE_PANEL_THICK_M thick standing on the striped face.
-          // Group 0 = hall-facing face (textured), group 1 = the four edges (plain paint colour); the back touches the box and is never seen.
-          const zf2 = zb - ENTRANCE_PANEL_THICK_M;
-          const x2 = x0 + side;
-          const pgeo = new THREE.BufferGeometry();
-          pgeo.setAttribute("position", new THREE.Float32BufferAttribute([
-            x0, ya, zf2, x2, ya, zf2, x2, yb, zf2, x0, yb, zf2,
-            x0, ya, zb, x0, ya, zf2, x0, yb, zf2, x0, yb, zb,
-            x2, ya, zf2, x2, ya, zb, x2, yb, zb, x2, yb, zf2,
-            x0, ya, zb, x2, ya, zb, x2, ya, zf2, x0, ya, zf2,
-            x0, yb, zf2, x2, yb, zf2, x2, yb, zb, x0, yb, zb,
-          ], 3));
-          pgeo.setIndex([0, 1, 2, 3, 4].flatMap((q) => [0, 1, 2, 0, 2, 3].map((v) => v + 4 * q)));
-          pgeo.addGroup(0, 6, 0);
-          pgeo.addGroup(6, 24, 1);
-          pgeo.computeVertexNormals();
-          // User: vertical linear gradient (top = ENTRANCE_PANEL_COLOR, bottom = a washed-out version) and a big "1" with a little padding,
-          // baked into one face texture (surface and text are one texture, never separate layers).
-          // Seen from the hall, +x is on the viewer's left, so U runs from x0 + side (u = 0) to x0 (u = 1) to keep the text unmirrored.
-          pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([1, 0, 0, 0, 0, 1, 1, 1, ...new Array(32).fill(0)], 2));
-          const PX = 512;
-          const pc = document.createElement("canvas");
-          pc.width = PX;
-          pc.height = PX;
-          const pg = pc.getContext("2d")!;
-          const grad = pg.createLinearGradient(0, 0, 0, PX);
-          grad.addColorStop(0, ENTRANCE_PANEL_COLOR);
-          grad.addColorStop(1, ENTRANCE_PANEL_COLOR_BOTTOM);
-          pg.fillStyle = grad;
-          pg.fillRect(0, 0, PX, PX);
-          const pad = PX * ENTRANCE_PANEL_PADDING;
-          pg.fillStyle = ENTRANCE_PANEL_TEXT_COLOR;
-          pg.textAlign = "center";
-          pg.textBaseline = "alphabetic";
-          let fs = PX - 2 * pad;
-          pg.font = `bold ${fs}px system-ui, sans-serif`;
-          // Fit the glyph's ink box (not the font's line box) inside the padding, then centre it.
-          let mt = pg.measureText(ENTRANCE_PANEL_TEXT);
-          const inkH = mt.actualBoundingBoxAscent + mt.actualBoundingBoxDescent;
-          fs *= (PX - 2 * pad) / inkH;
-          pg.font = `bold ${fs}px system-ui, sans-serif`;
-          mt = pg.measureText(ENTRANCE_PANEL_TEXT);
-          pg.fillText(ENTRANCE_PANEL_TEXT, PX / 2, pad + mt.actualBoundingBoxAscent);
-          // User: paint texture over the whole face (ground and "1" alike). One height field = fine grain + vertical roller streaks, blurred so it
-          // reads as paint rather than pixel noise; it shades the colour map lightly and drives a normal map so lights pick up the relief.
-          let ps = 11;
-          const prnd = () => ((ps = (ps * 1664525 + 1013904223) >>> 0) / 4294967296) - 0.5;
-          const raw = new Float32Array(PX * PX).map(prnd);
-          const streak = new Float32Array(PX).map(prnd);
-          const hgt = new Float32Array(PX * PX);
-          const at = (a: Float32Array, x: number, y: number) => a[((y + PX) % PX) * PX + ((x + PX) % PX)];
-          for (let y = 0; y < PX; y++)
-            for (let x = 0; x < PX; x++) {
-              let g = 0;
-              for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) g += at(raw, x + dx, y + dy);
-              const sx = (streak[(x + PX - 1) % PX] + streak[x] + streak[(x + 1) % PX]) / 3;
-              hgt[y * PX + x] = (g / 9) * 0.7 + sx * 0.3;
-            }
-          const img = pg.getImageData(0, 0, PX, PX);
-          const nc = document.createElement("canvas");
-          nc.width = PX;
-          nc.height = PX;
-          const ng = nc.getContext("2d")!;
-          const nimg = ng.createImageData(PX, PX);
-          for (let y = 0; y < PX; y++)
-            for (let x = 0; x < PX; x++) {
-              const i = y * PX + x;
-              const k = 1 + ENTRANCE_PANEL_PAINT_TONE * hgt[i] * 2;
-              for (let c = 0; c < 3; c++) img.data[i * 4 + c] = Math.min(255, img.data[i * 4 + c] * k);
-              // Canvas y runs down, texture v runs up: the y slope flips sign.
-              const nx = -(at(hgt, x + 1, y) - at(hgt, x - 1, y)) * ENTRANCE_PANEL_PAINT_BUMP;
-              const ny = (at(hgt, x, y + 1) - at(hgt, x, y - 1)) * ENTRANCE_PANEL_PAINT_BUMP;
-              const nl = Math.hypot(nx, ny, 1);
-              nimg.data[i * 4] = ((nx / nl) * 0.5 + 0.5) * 255;
-              nimg.data[i * 4 + 1] = ((ny / nl) * 0.5 + 0.5) * 255;
-              nimg.data[i * 4 + 2] = ((1 / nl) * 0.5 + 0.5) * 255;
-              nimg.data[i * 4 + 3] = 255;
-            }
-          pg.putImageData(img, 0, 0);
-          ng.putImageData(nimg, 0, 0);
-          const pnrm = new THREE.CanvasTexture(nc);
-          pnrm.anisotropy = 16;
-          const ptex = new THREE.CanvasTexture(pc);
-          ptex.colorSpace = THREE.SRGBColorSpace;
-          ptex.anisotropy = 16;
-          const pmat = new THREE.MeshStandardMaterial({ map: ptex, normalMap: pnrm, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-          const pedge = new THREE.MeshStandardMaterial({ color: ENTRANCE_PANEL_COLOR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-          out.set("entrancePanel", { mats: [pmat, pedge, pmat, pmat, pmat, pmat], tex: ptex, back: pnrm, y0: 0, geo: pgeo });
+        // User sketch #7: a flat x-by-x square on the box front, against its open end at x0, spanning the gap rows between the two prisms
+        // (x = one tile row). It floats ENTRANCE_PANEL_OFFSET_M proud of the striped face; colour is a placeholder.
+        {
+          const lo = Math.min(...ENTRANCE_PRISM_ROWS) + 1;
+          const hi = Math.max(...ENTRANCE_PRISM_ROWS);
+          // User: x = one ochre tile row high; top edge stays under the upper prism (as sketched).
+          const side = row;
+          if (hi > lo) {
+            const zb = zf - ENTRANCE_PRISM_DEPTH_M - ENTRANCE_PANEL_OFFSET_M;
+            const yb = cut + hi * row;
+            const ya = yb - side;
+            // User: it is a panel, so it has a little depth: a slab ENTRANCE_PANEL_THICK_M thick standing on the striped face.
+            // Group 0 = hall-facing face (textured), group 1 = the four edges (plain paint colour); the back touches the box and is never seen.
+            const zf2 = zb - ENTRANCE_PANEL_THICK_M;
+            const x2 = x0 + side;
+            const pgeo = new THREE.BufferGeometry();
+            pgeo.setAttribute("position", new THREE.Float32BufferAttribute([
+              x0, ya, zf2, x2, ya, zf2, x2, yb, zf2, x0, yb, zf2,
+              x0, ya, zb, x0, ya, zf2, x0, yb, zf2, x0, yb, zb,
+              x2, ya, zf2, x2, ya, zb, x2, yb, zb, x2, yb, zf2,
+              x0, ya, zb, x2, ya, zb, x2, ya, zf2, x0, ya, zf2,
+              x0, yb, zf2, x2, yb, zf2, x2, yb, zb, x0, yb, zb,
+            ], 3));
+            pgeo.setIndex([0, 1, 2, 3, 4].flatMap((q) => [0, 1, 2, 0, 2, 3].map((v) => v + 4 * q)));
+            pgeo.addGroup(0, 6, 0);
+            pgeo.addGroup(6, 24, 1);
+            pgeo.computeVertexNormals();
+            // User: vertical linear gradient (top = ENTRANCE_PANEL_COLOR, bottom = a washed-out version) and a big hall number with a little padding,
+            // baked into one face texture (surface and text are one texture, never separate layers).
+            // Seen from the hall, +x is on the viewer's left, so U runs from x0 + side (u = 0) to x0 (u = 1) to keep the text unmirrored.
+            pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([1, 0, 0, 0, 0, 1, 1, 1, ...new Array(32).fill(0)], 2));
+            const PX = 512;
+            const pc = document.createElement("canvas");
+            pc.width = PX;
+            pc.height = PX;
+            const pg = pc.getContext("2d")!;
+            const grad = pg.createLinearGradient(0, 0, 0, PX);
+            grad.addColorStop(0, ENTRANCE_PANEL_COLOR);
+            grad.addColorStop(1, ENTRANCE_PANEL_COLOR_BOTTOM);
+            pg.fillStyle = grad;
+            pg.fillRect(0, 0, PX, PX);
+            const pad = PX * ENTRANCE_PANEL_PADDING;
+            pg.fillStyle = ENTRANCE_PANEL_TEXT_COLOR;
+            pg.textAlign = "center";
+            pg.textBaseline = "alphabetic";
+            let fs = PX - 2 * pad;
+            pg.font = `bold ${fs}px system-ui, sans-serif`;
+            // Fit the glyph's ink box (not the font's line box) inside the padding, then centre it.
+            let mt = pg.measureText(label);
+            const inkH = mt.actualBoundingBoxAscent + mt.actualBoundingBoxDescent;
+            fs *= (PX - 2 * pad) / inkH;
+            pg.font = `bold ${fs}px system-ui, sans-serif`;
+            mt = pg.measureText(label);
+            pg.fillText(label, PX / 2, pad + mt.actualBoundingBoxAscent);
+            // User: paint texture over the whole face (ground and number alike). One height field = fine grain + vertical roller streaks, blurred so it
+            // reads as paint rather than pixel noise; it shades the colour map lightly and drives a normal map so lights pick up the relief.
+            let ps = 11;
+            const prnd = () => ((ps = (ps * 1664525 + 1013904223) >>> 0) / 4294967296) - 0.5;
+            const raw = new Float32Array(PX * PX).map(prnd);
+            const streak = new Float32Array(PX).map(prnd);
+            const hgt = new Float32Array(PX * PX);
+            const at = (a: Float32Array, x: number, y: number) => a[((y + PX) % PX) * PX + ((x + PX) % PX)];
+            for (let y = 0; y < PX; y++)
+              for (let x = 0; x < PX; x++) {
+                let g = 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) g += at(raw, x + dx, y + dy);
+                const sx = (streak[(x + PX - 1) % PX] + streak[x] + streak[(x + 1) % PX]) / 3;
+                hgt[y * PX + x] = (g / 9) * 0.7 + sx * 0.3;
+              }
+            const img = pg.getImageData(0, 0, PX, PX);
+            const nc = document.createElement("canvas");
+            nc.width = PX;
+            nc.height = PX;
+            const ng = nc.getContext("2d")!;
+            const nimg = ng.createImageData(PX, PX);
+            for (let y = 0; y < PX; y++)
+              for (let x = 0; x < PX; x++) {
+                const i = y * PX + x;
+                const k = 1 + ENTRANCE_PANEL_PAINT_TONE * hgt[i] * 2;
+                for (let c = 0; c < 3; c++) img.data[i * 4 + c] = Math.min(255, img.data[i * 4 + c] * k);
+                // Canvas y runs down, texture v runs up: the y slope flips sign.
+                const nx = -(at(hgt, x + 1, y) - at(hgt, x - 1, y)) * ENTRANCE_PANEL_PAINT_BUMP;
+                const ny = (at(hgt, x, y + 1) - at(hgt, x, y - 1)) * ENTRANCE_PANEL_PAINT_BUMP;
+                const nl = Math.hypot(nx, ny, 1);
+                nimg.data[i * 4] = ((nx / nl) * 0.5 + 0.5) * 255;
+                nimg.data[i * 4 + 1] = ((ny / nl) * 0.5 + 0.5) * 255;
+                nimg.data[i * 4 + 2] = ((1 / nl) * 0.5 + 0.5) * 255;
+                nimg.data[i * 4 + 3] = 255;
+              }
+            pg.putImageData(img, 0, 0);
+            ng.putImageData(nimg, 0, 0);
+            const pnrm = new THREE.CanvasTexture(nc);
+            pnrm.anisotropy = 16;
+            const ptex = new THREE.CanvasTexture(pc);
+            ptex.colorSpace = THREE.SRGBColorSpace;
+            ptex.anisotropy = 16;
+            const pmat = new THREE.MeshStandardMaterial({ map: ptex, normalMap: pnrm, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+            const pedge = new THREE.MeshStandardMaterial({ color: ENTRANCE_PANEL_COLOR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+            out.set(`entrancePanel${key}`, { mats: [pmat, pedge, pmat, pmat, pmat, pmat], tex: ptex, back: pnrm, y0: 0, geo: pgeo });
+          }
         }
-      }
+        return { x0, x1, zf, key };
+      });
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
       geo.computeVertexNormals();
@@ -771,15 +782,15 @@ export const Building = ({ data, mode }: Props) => {
         const rmat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, metalness: 0.28, roughness: 0.55, side: THREE.DoubleSide });
         out.set("prismRim", { mats: [rmat, rmat, rmat, rmat, rmat, rmat], tex: rtex, back: rtex, y0: 0, geo: rgeo });
         // User: a banner hung from the ceiling on fishing line, a little in front (hall side) of the non-metal gap between the two prisms,
-        // like the reference photo. Logo, Shaya and text are composited into one face texture.
-        {
+        // like the reference photo. Logo, Shaya and text are composited into one face texture. One per entrance.
+        for (const { x0, x1, zf, key } of spans) {
           const zb = zf - ENTRANCE_PRISM_DEPTH_M;
           const yLo = cut + (Math.min(...ENTRANCE_PRISM_ROWS) + 1) * row;
           const yHi = cut + Math.max(...ENTRANCE_PRISM_ROWS) * row;
           const ph = (yHi - yLo) * POSTER_H_FRAC;
           const pw = Math.min(Math.abs(x0 - x1) - 2 * POSTER_SIDE_GAP_M, ph * POSTER_ASPECT);
           // User: "위치 더 1쪽으로", then "1을 가리진 말고 정확히 금속 꺾인점에서 멈춰야지": the near edge sits exactly at x0, where the prism
-          // slope bends into the box front (the "1" panel starts there).
+          // slope bends into the box front (the hall-number panel starts there).
           const cx = x0 - Math.sign(x0 - x1) * (pw / 2);
           const cy = (yLo + yHi) / 2 - POSTER_DROP_M; // User: "조금 더 아래로 내려걸어야함".
           const pz = zb - POSTER_FORWARD_M;
@@ -887,7 +898,7 @@ export const Building = ({ data, mode }: Props) => {
           pgeo.translate(cx, cy, pz);
           const face = new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.8, metalness: 0, side: THREE.FrontSide });
           const edge = new THREE.MeshStandardMaterial({ color: "#e8e8e8", roughness: 0.8, metalness: 0 });
-          out.set("poster", { mats: [edge, edge, edge, edge, edge, face], tex: ptex, back: ptex, y0: 0, geo: pgeo });
+          out.set(`poster${key}`, { mats: [edge, edge, edge, edge, edge, face], tex: ptex, back: ptex, y0: 0, geo: pgeo });
           // Fishing line: two crossed thin quads per line so it shows from any side.
           const wp: number[] = [];
           const r = POSTER_LINE_W_M / 2;
@@ -901,7 +912,7 @@ export const Building = ({ data, mode }: Props) => {
           wgeo.setAttribute("position", new THREE.Float32BufferAttribute(wp, 3));
           const wmat = new THREE.MeshBasicMaterial({ color: "#d8dde3", transparent: true, opacity: 0.55, side: THREE.DoubleSide });
           const wtex = new THREE.Texture();
-          out.set("posterLine", { mats: [wmat, wmat, wmat, wmat, wmat, wmat], tex: wtex, back: wtex, y0: 0, geo: wgeo });
+          out.set(`posterLine${key}`, { mats: [wmat, wmat, wmat, wmat, wmat, wmat], tex: wtex, back: wtex, y0: 0, geo: wgeo });
           // User: "돌돌 말리는 족자봉 느낌으로 위/아래 봉 끼워진 느낌": a rod through the top and bottom hems, each a little longer than the
           // banner and ending in a slightly fatter cap, like a hanging scroll.
           const parts: THREE.BufferGeometry[] = [];
@@ -931,7 +942,7 @@ export const Building = ({ data, mode }: Props) => {
           rgeo2.setAttribute("normal", new THREE.Float32BufferAttribute(rn, 3));
           const rodMat = new THREE.MeshStandardMaterial({ color: POSTER_ROD_COLOR, roughness: 0.45, metalness: 0 });
           const rodTex = new THREE.Texture();
-          out.set("posterRod", { mats: [rodMat, rodMat, rodMat, rodMat, rodMat, rodMat], tex: rodTex, back: rodTex, y0: 0, geo: rgeo2 });
+          out.set(`posterRod${key}`, { mats: [rodMat, rodMat, rodMat, rodMat, rodMat, rodMat], tex: rodTex, back: rodTex, y0: 0, geo: rgeo2 });
         }
       }
 
@@ -955,19 +966,20 @@ export const Building = ({ data, mode }: Props) => {
     // User: "출입구쪽 뚜껑이랑 문 위에 벽 덮자": the exit bay behind openings[EXTENDED_OPENINGS] was open to the sky above the 3 m doors.
     // Lid: a slab over the bay (exit a..b, from the opening line to the back wall) with its underside at the opening head's bottom;
     // back wall: from the door top up to that slab, on the doors' line. Colour and slab thickness are placeholders.
+    // A bay is one opening (Hall 1) or several side by side (Hall 2: openings[2..4]); the lid spans the whole bay.
+    const boxes: THREE.BufferGeometry[] = [];
     for (const e of s.exits ?? []) {
-      const oi = s.openings.findIndex((o, i) => EXTENDED_OPENINGS.has(i) && near(o.a, e.b) && near(o.b, e.a)) ;
-      const o = oi >= 0 ? s.openings[oi] : s.openings.find((q, i) => EXTENDED_OPENINGS.has(i) && ((near(q.a, e.a) && near(q.b, e.b)) || (near(q.a, e.b) && near(q.b, e.a))));
-      if (!o || !e.doors.length) continue;
-      const lidY = Math.max(headCut, o.heightM ?? 0);
       const xA = Math.min(e.a[0], e.b[0]) * m;
       const xB = Math.max(e.a[0], e.b[0]) * m;
+      const inBay = (p: [number, number]) => Math.abs(p[1] - e.a[1]) < 0.5 && p[0] * m > xA - 0.01 && p[0] * m < xB + 0.01;
+      const os = s.openings.filter((q, i) => EXTENDED_OPENINGS.has(i) && inBay(q.a) && inBay(q.b));
+      if (!os.length || !e.doors.length) continue;
+      const lidY = Math.max(headCut, ...os.map((o) => o.heightM ?? 0));
       const zO = e.a[1] * m;
       const zD = e.doors[0].a[1] * m;
       const doorTop = Math.max(...s.walls.filter((w) => e.doors.some((d) => near(d.a, w.a) && near(d.b, w.b))).map((w) => w.heightM), 0);
       const sgn = Math.sign(zD - zO);
       const zBack = zD + sgn * e.back.thicknessM / 2;
-      const boxes: THREE.BufferGeometry[] = [];
       // openings[1]'s head box spans zO ± HEAD_T_M/2 from lidY up, so a lid starting at zO shared its underside and fought it.
       // Start the lid 1 cm inside the head (front face hidden in it) and lift its underside 1 cm above the head's (3 mm still read as 0.00 m apart in the debug probe).
       const zL = zO + sgn * (HEAD_T_M / 2 - 0.01);
@@ -979,6 +991,8 @@ export const Building = ({ data, mode }: Props) => {
         wall.translate((xA + xB) / 2, (lidY + doorTop) / 2, zD);
         boxes.push(wall);
       }
+    }
+    if (boxes.length) {
       const bp: number[] = [];
       const bn: number[] = [];
       for (const b of boxes) {
@@ -993,7 +1007,7 @@ export const Building = ({ data, mode }: Props) => {
       bgeo.setAttribute("normal", new THREE.Float32BufferAttribute(bn, 3));
       const bmat = new THREE.MeshStandardMaterial({ color: BAY_COVER_COLOR, roughness: 0.9 });
       const btex = new THREE.Texture();
-      out.set("bayCover", { mats: [bmat, bmat, bmat, bmat, bmat, bmat], tex: btex, back: btex, y0: lidY, geo: bgeo });
+      out.set("bayCover", { mats: [bmat, bmat, bmat, bmat, bmat, bmat], tex: btex, back: btex, y0: headCut, geo: bgeo });
     }
     return out;
   }, [s, m, mode, wallMat, roadWallMat, wallTex, cornerTex]);
@@ -1034,28 +1048,32 @@ export const Building = ({ data, mode }: Props) => {
   return (
     <group>
       {bake?.get("prism")?.geo && (
-        <mesh geometry={bake.get("prism")!.geo} material={bake.get("prism")!.mats[0]} {...debug({ what: "입구 직각삼각형 기둥 2개 + 직육면체 (합침)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user sketch #5; depth, overrun and colour are placeholders" })} />
-      )}
-      {bake?.get("entrancePanel")?.geo && (
-        <mesh geometry={bake.get("entrancePanel")!.geo} material={bake.get("entrancePanel")!.mats} {...debug({ what: "입구 직육면체 전면 정사각 평면 (x×x)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user sketch #7; x = one ochre tile row; top under the upper prism" })} />
-      )}
-      {bake?.get("poster")?.geo && (
-        <mesh geometry={bake.get("poster")!.geo} material={bake.get("poster")!.mats} {...debug({ what: "입구 천장에 매단 현수막 (AGF 2026 공식 로고 + 캐릭터 샤야 + 일시·장소)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; face art = official AGF 2026 logo + 샤야 LD from agfkorea.com/event?idx=1 (public/maps/agf-2026/banner/SOURCES.tsv), layout after the official poster; size and position are placeholders" })} />
+        <mesh geometry={bake.get("prism")!.geo} material={bake.get("prism")!.mats[0]} {...debug({ what: "입구 직각삼각형 기둥 2개 + 직육면체 (합침)", source: "임의", ref: ENTRANCE_REFS, component: "Building.tsx", note: "user sketch #5; depth, overrun and colour are placeholders" })} />
       )}
       {bake?.get("bayCover")?.geo && (
-        <mesh geometry={bake.get("bayCover")!.geo} material={bake.get("bayCover")!.mats[0]} {...debug({ what: "출입구 안쪽 뚜껑 + 문 위 벽", source: "임의", ref: "structure.exits[0]", component: "Building.tsx", note: "user request; lid at the opening head's bottom, colour placeholder" })} />
+        <mesh geometry={bake.get("bayCover")!.geo} material={bake.get("bayCover")!.mats[0]} {...debug({ what: "출입구 안쪽 뚜껑 + 문 위 벽", source: "임의", ref: "structure.exits[0..1]", component: "Building.tsx", note: "user request; lid at the opening head's bottom, colour placeholder" })} />
       )}
-      {bake?.get("posterRod")?.geo && (
-        <mesh geometry={bake.get("posterRod")!.geo} material={bake.get("posterRod")!.mats[0]} {...debug({ what: "현수막 위·아래 족자봉", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; radius, overhang and colour are placeholders" })} />
-      )}
-      {bake?.get("posterLine")?.geo && (
-        <mesh geometry={bake.get("posterLine")!.geo} material={bake.get("posterLine")!.mats[0]} {...debug({ what: "현수막 낚싯줄", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request" })} />
-      )}
+      {ENTRANCES.map(({ opening }, k) => (
+        <group key={opening}>
+          {bake?.get(`entrancePanel${k}`)?.geo && (
+            <mesh geometry={bake.get(`entrancePanel${k}`)!.geo} material={bake.get(`entrancePanel${k}`)!.mats} {...debug({ what: "입구 직육면체 전면 정사각 평면 (x×x)", source: "임의", ref: `structure.openings[${opening}]`, component: "Building.tsx", note: "user sketch #7; x = one ochre tile row; top under the upper prism" })} />
+          )}
+          {bake?.get(`poster${k}`)?.geo && (
+            <mesh geometry={bake.get(`poster${k}`)!.geo} material={bake.get(`poster${k}`)!.mats} {...debug({ what: "입구 천장에 매단 현수막 (AGF 2026 공식 로고 + 캐릭터 샤야 + 일시·장소)", source: "임의", ref: `structure.openings[${opening}]`, component: "Building.tsx", note: "user request; face art = official AGF 2026 logo + 샤야 LD from agfkorea.com/event?idx=1 (public/maps/agf-2026/banner/SOURCES.tsv), layout after the official poster; size and position are placeholders" })} />
+          )}
+          {bake?.get(`posterRod${k}`)?.geo && (
+            <mesh geometry={bake.get(`posterRod${k}`)!.geo} material={bake.get(`posterRod${k}`)!.mats[0]} {...debug({ what: "현수막 위·아래 족자봉", source: "임의", ref: `structure.openings[${opening}]`, component: "Building.tsx", note: "user request; radius, overhang and colour are placeholders" })} />
+          )}
+          {bake?.get(`posterLine${k}`)?.geo && (
+            <mesh geometry={bake.get(`posterLine${k}`)!.geo} material={bake.get(`posterLine${k}`)!.mats[0]} {...debug({ what: "현수막 낚싯줄", source: "임의", ref: `structure.openings[${opening}]`, component: "Building.tsx", note: "user request" })} />
+          )}
+        </group>
+      ))}
       {bake?.get("prismRim")?.geo && (
-        <mesh geometry={bake.get("prismRim")!.geo} material={bake.get("prismRim")!.mats[0]} {...debug({ what: "입구 메탈 줄무늬 면 상·하단 테두리 (돌출)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; depth = stripe normal-map groove depth, rail height placeholder" })} />
+        <mesh geometry={bake.get("prismRim")!.geo} material={bake.get("prismRim")!.mats[0]} {...debug({ what: "입구 메탈 줄무늬 면 상·하단 테두리 (돌출)", source: "임의", ref: ENTRANCE_REFS, component: "Building.tsx", note: "user request; depth = stripe normal-map groove depth, rail height placeholder" })} />
       )}
       {bake?.get("prismFront")?.geo && (
-        <mesh geometry={bake.get("prismFront")!.geo} material={bake.get("prismFront")!.mats[0]} {...debug({ what: "입구 직육면체·삼각기둥 전면 (메탈, row당 20줄 중 한 줄 걸러 음각 — 노멀맵)", source: "임의", ref: `structure.openings[${ENTRANCE_PRISM_OPENING}]`, component: "Building.tsx", note: "user request; stripe count ~20, colours and metalness are placeholders" })} />
+        <mesh geometry={bake.get("prismFront")!.geo} material={bake.get("prismFront")!.mats[0]} {...debug({ what: "입구 직육면체·삼각기둥 전면 (메탈, row당 20줄 중 한 줄 걸러 음각 — 노멀맵)", source: "임의", ref: ENTRANCE_REFS, component: "Building.tsx", note: "user request; stripe count ~20, colours and metalness are placeholders" })} />
       )}
       {bake?.get("shutter")?.runs?.map((r, k) => (
         <mesh key={`lintel${k}`} position={[r.cx, bake.get("shutter")!.y0 - (SHUTTER_LINTEL_SLATS * SHUTTER_SLAT_M) / 2, r.cz]} rotation={[0, r.angle, 0]} {...debug({ what: "화물출입구 셔터 상단 시멘트 인방", source: "임의", ref: `structure.openings[${[...SHUTTER_OPENINGS][k]}]`, component: "Building.tsx", note: "user: 셔터 줄무늬 3개 높이, 약간 돌출; overhang/colour placeholders" })}>

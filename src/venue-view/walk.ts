@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { AreaKind, MapData } from "../maps/types";
-import { a02Obstacles, isCustomBooth } from "./a02Layout";
+import { customBoothObstacles, isCustomBooth } from "./customBooths";
 import { openDoors } from "./roadInteract";
 
 type Booth = MapData["booths"][number];
@@ -140,7 +140,7 @@ export const obstaclesOf = (data: MapData, booths: Booth[]): Obstacles => {
   const m = data.metersPerPx;
   const boothRects = booths.map((b) => rectOf(b, m));
   const postR = POST_M * Math.SQRT1_2;
-  const customObs = booths.filter((b) => isCustomBooth(data, b.code)).map((b) => a02Obstacles(b, m));
+  const customObs = booths.filter((b) => isCustomBooth(data, b.code)).map((b) => customBoothObstacles(data, b, m));
   return {
     rects: [
       ...data.areas.filter((a) => SOLID_AREAS.has(a.kind)).map((o) => rectOf(o, m)),

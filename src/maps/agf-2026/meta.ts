@@ -81,6 +81,14 @@ export const meta: MapMeta = {
         "Pegasus 2025 원본 STL을 웹 로드뷰용 GLB로 경량화·메탈릭 재질 적용해 A02 LS 페가수스 포토존 조형물로 사용했습니다. / Decimated from the original Pegasus 2025 STL to GLB with a liquid-silver metallic finish for Booth A02's LS Pegasus photo zone.",
     },
     {
+      what: "아스트라에 오라티오 공식 로고·캐릭터 일러스트·키 비주얼 (A33 부스) / Astrae Oratio official logos, character art & key visuals (Booth A33)",
+      holder: "Dynamis One / NCSOFT",
+      source_url: "https://astraeoratio.plaync.com/ko-kr/conts/agf2026",
+      license_or_terms: "© Dynamis One Licensed to NC Corporation. All Rights Reserved.",
+      usage_note:
+        "로드뷰 A33 부스의 상부 브랜드 사인, 클랜별 테마 공간 등신대·벽면 그래픽, 시나리오 상영관 배너 및 시연존·굿즈샵 재현에 사용했습니다. / Used to reproduce Booth A33's overhead signage, clan theme standees and murals, scenario theater banners, demo zone graphics and goods shop in road view.",
+    },
+    {
       what: "스테이지 타임테이블 (RED/BLUE STAGE) / Stage timetables",
       holder: "AGF 2026 조직위원회 (AGFKorea), 이미지는 각 권리자 / images: each rights holder",
       source_url: "https://www.agfkorea.com/stage?idx=1",

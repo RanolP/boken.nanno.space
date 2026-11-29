@@ -3,7 +3,8 @@ import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
 import { A02Booth } from "./A02Booth";
-import { isCustomBooth } from "./a02Layout";
+import { A33Booth } from "./A33Booth";
+import { isCustomBooth } from "./customBooths";
 import { debug } from "./DebugInspector";
 import { useAimBooth } from "./roadInteract";
 import { INK_DARK, INK_LIGHT, WALLS, inkOn, logoPlate, logoSamples, type Ink } from "./contrast";
@@ -251,7 +252,8 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
   const m = data.metersPerPx;
   const gl = useThree((s) => s.gl);
   const standard = useMemo(() => booths.filter((b) => !isCustomBooth(data, b.code)), [data, booths]);
-  const a02 = useMemo(() => booths.find((b) => isCustomBooth(data, b.code)) ?? null, [data, booths]);
+  const a02 = useMemo(() => (data.id === "agf-2026" ? booths.find((b) => b.code === "A02") ?? null : null), [data, booths]);
+  const a33 = useMemo(() => (data.id === "agf-2026" ? booths.find((b) => b.code === "A33") ?? null : null), [data, booths]);
   const pick = (boothOf: (e: ThreeEvent<MouseEvent>) => number | null) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta > 4) return;
@@ -335,6 +337,7 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
       />
       {signs && signMat && <SignBillboards booths={standard} m={m} signs={signs} material={signMat} />}
       {a02 && <A02Booth booth={a02} m={m} fontReady={font} onSelect={onSelect} />}
+      {a33 && <A33Booth booth={a33} m={m} fontReady={font} onSelect={onSelect} />}
     </>
   );
 };

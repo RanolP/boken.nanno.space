@@ -62,12 +62,14 @@ const HINGE_KNOB_H_M = 0.025;
 const WALL0_TEX_WALLS = new Set([58, 57, 56]);
 const WALL0_TEX_OPENINGS = new Set([53, 52]);
 /** structure.openings indices whose door head gets the same bake, cut to the head's height range so rows line up with the walls beside it. */
-const TEXTURED_OPENINGS = new Set([0]);
+// User: Hall 5's two lobby doors (openings[11..12]) like Hall 1's openings[0].
+const TEXTURED_OPENINGS = new Set([0, 11, 12]);
 /** User: from the bottom of ochre row 0 (first asked from row 1, then row 0 filled as a copy of row 1) up, the pattern runs on past walls[1] to walls[2]: those walls are split there
  * (plain below, baked above) and these openings get a baked head from that height to the ceiling. */
-// User: Hall 2's entrance matches Hall 1's: its lobby wall (walls[3..5]) and its three openings (openings[2..4]) get the same treatment.
-const EXTENDED_WALLS = new Set([2, 3, 4, 5]);
-const EXTENDED_OPENINGS = new Set([1, 2, 3, 4]);
+// User: Halls 2-5's entrances match Hall 1's: the rest of the lobby wall (walls[3..14], up to Hall 5's corner) and their openings
+// (openings[2..10] = three per hall in Halls 2-4, openings[13] = Hall 5's one) get the same treatment.
+const EXTENDED_WALLS = new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+const EXTENDED_OPENINGS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13]);
 /** User: walls[67], then walls[66] and walls[65] (the hall-1 end walls chained back from walls[0]'s left end) take the same full-height bake with the brown-grey band;
  * U runs back along the chain from walls[0]'s start so the tiles continue around each corner. Order = chain order from walls[0]. */
 // User: walls[64..59] (the rest of the hall-1 end wall, split by openings[54..59]) join the merged wall the same way; the
@@ -85,11 +87,16 @@ const SHUTTER_LINTEL_GREY = "#a5a29b";
 /** User sketch #5 (entrance elevation + plan): two right-triangle prisms at each ENTRANCES opening, one per ochre row in ENTRANCE_PRISM_ROWS
  * (row 0 = lowest above the door band; 1 = the row right above the opening, 5 = the top grey row). Plan: right angle at the opening's left end
  * on the hall-side face, one leg along the wall to a tile joint past the opening's right end, the other leg into the hall.
- * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). `label` is the hall number on the panel. */
+ * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). `label` is the hall number on the panel; `dir` is the way the box runs along the wall from the prism's right angle (+1 = +x). */
 const ENTRANCES = [
-  { opening: 1, label: "1" },
-  // User: Hall 2's entrance in Hall 1's style. Its middle opening; the drawing's canopy over Hall 2's bay is Hall 1's shifted by one hall.
-  { opening: 3, label: "2" },
+  { opening: 1, label: "1", dir: 1 },
+  // User: Halls 2-4's entrances in Hall 1's style, on each bay's middle opening: the drawing's canopy over each bay is Hall 1's shifted by whole halls.
+  { opening: 3, label: "2", dir: 1 },
+  { opening: 6, label: "3", dir: 1 },
+  { opening: 9, label: "4", dir: 1 },
+  // User: Hall 5 "with respect of corner CAD": the drawing has no canopy there, but its opening stands as far from the building corner as Hall 1's,
+  // on the other side, so it is Hall 1 mirrored: the prism leg runs toward the corner (+x) and the box back toward the hall's middle (-x).
+  { opening: 13, label: "5", dir: -1 },
 ];
 const ENTRANCE_REFS = ENTRANCES.map(({ opening }) => `structure.openings[${opening}]`).join(", ");
 // User: the upper prism moved down one row (was 5, the grey top row).
@@ -423,7 +430,7 @@ export const Building = ({ data, mode }: Props) => {
       if (e) e.seg = [a0, w0.b];
     }
     // Entrance prisms (sketch #5). User: they stand on the hall side (inside, -z of the lobby wall line), not the lobby.
-    const ents = ENTRANCES.flatMap(({ opening, label }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, k }] : []));
+    const ents = ENTRANCES.flatMap(({ opening, label, dir }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, dir, k }] : []));
     if (ents.length) {
       const t = 0.4;
       // Snap the far end to a tile joint: joints sit at u = shift + k * tileW, u measured from originU along +x.
@@ -438,12 +445,13 @@ export const Building = ({ data, mode }: Props) => {
       const frontEnds: { x: number; z: number; ya: number; yb: number; n: number; sx: number }[] = [];
       // Box length along the wall, set on Hall 1's entrance (against walls[2]); later entrances repeat it.
       let boxLen: number | undefined;
-      const spans = ents.map(({ op, label, k: key }) => {
+      const spans = ents.map(({ op, label, dir, k: key }) => {
         // User: mirrored left-right (sketch is seen from the hall): right angle at the opening's +x end, the wall leg runs to -x past its other end.
-        const x0 = Math.max(op.a[0], op.b[0]) * m;
-        const target = Math.min(op.a[0], op.b[0]) * m - ENTRANCE_PRISM_OVERRUN_M;
+        // (Hall 5, dir -1, is the mirror image: right angle at the -x end, the leg runs to +x.)
+        const x0 = (dir > 0 ? Math.max(op.a[0], op.b[0]) : Math.min(op.a[0], op.b[0])) * m;
+        const target = (dir > 0 ? Math.min(op.a[0], op.b[0]) : Math.max(op.a[0], op.b[0])) * m - dir * ENTRANCE_PRISM_OVERRUN_M;
         // User: end point moved one tile left as seen from the hall (+x).
-        const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + tileW;
+        const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + dir * tileW;
         const zf = op.a[1] * m - t / 2;
         // User: the two boxes are one -- the rows between them are filled, so a single box spans the lowest to the highest prism row; the prisms stay two.
         {
@@ -453,7 +461,7 @@ export const Building = ({ data, mode }: Props) => {
           const xe = originU + shift + (Math.floor((w2x - originU - shift) / tileW) - ENTRANCE_BOX_TILES + 2) * tileW;
           // User: "너비 절반만 오른쪽으로" = the box keeps its start and is cut to half that length (its far end moves right in hall view, -x).
           boxLen ??= (xe - x0) / 2 - Math.sign(xe - x0) * 4 * tileW; // User: "4칸만 더 줄여봐" = 4 more tiles shorter.
-          const xeHalf = x0 + boxLen;
+          const xeHalf = x0 + dir * Math.abs(boxLen);
           const zb = zf - ENTRANCE_PRISM_DEPTH_M;
           const Q = [[x0, zf], [x0, zb], [xeHalf, zb], [xeHalf, zf]];
           tri([[Q[0][0], yb, Q[0][1]], [Q[1][0], yb, Q[1][1]], [Q[2][0], yb, Q[2][1]]]);
@@ -501,7 +509,7 @@ export const Building = ({ data, mode }: Props) => {
             // User: it is a panel, so it has a little depth: a slab ENTRANCE_PANEL_THICK_M thick standing on the striped face.
             // Group 0 = hall-facing face (textured), group 1 = the four edges (plain paint colour); the back touches the box and is never seen.
             const zf2 = zb - ENTRANCE_PANEL_THICK_M;
-            const x2 = x0 + side;
+            const x2 = x0 + dir * side;
             const pgeo = new THREE.BufferGeometry();
             pgeo.setAttribute("position", new THREE.Float32BufferAttribute([
               x0, ya, zf2, x2, ya, zf2, x2, yb, zf2, x0, yb, zf2,
@@ -516,8 +524,8 @@ export const Building = ({ data, mode }: Props) => {
             pgeo.computeVertexNormals();
             // User: vertical linear gradient (top = ENTRANCE_PANEL_COLOR, bottom = a washed-out version) and a big hall number with a little padding,
             // baked into one face texture (surface and text are one texture, never separate layers).
-            // Seen from the hall, +x is on the viewer's left, so U runs from x0 + side (u = 0) to x0 (u = 1) to keep the text unmirrored.
-            pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([1, 0, 0, 0, 0, 1, 1, 1, ...new Array(32).fill(0)], 2));
+            // Seen from the hall, +x is on the viewer's left, so U runs from the panel's +x edge (u = 0) to its -x edge (u = 1) to keep the text unmirrored.
+            pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([...(dir > 0 ? [1, 0, 0, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 1, 1, 0, 1]), ...new Array(32).fill(0)], 2));
             const PX = 512;
             const pc = document.createElement("canvas");
             pc.width = PX;
@@ -1051,7 +1059,7 @@ export const Building = ({ data, mode }: Props) => {
         <mesh geometry={bake.get("prism")!.geo} material={bake.get("prism")!.mats[0]} {...debug({ what: "입구 직각삼각형 기둥 2개 + 직육면체 (합침)", source: "임의", ref: ENTRANCE_REFS, component: "Building.tsx", note: "user sketch #5; depth, overrun and colour are placeholders" })} />
       )}
       {bake?.get("bayCover")?.geo && (
-        <mesh geometry={bake.get("bayCover")!.geo} material={bake.get("bayCover")!.mats[0]} {...debug({ what: "출입구 안쪽 뚜껑 + 문 위 벽", source: "임의", ref: "structure.exits[0..1]", component: "Building.tsx", note: "user request; lid at the opening head's bottom, colour placeholder" })} />
+        <mesh geometry={bake.get("bayCover")!.geo} material={bake.get("bayCover")!.mats[0]} {...debug({ what: "출입구 안쪽 뚜껑 + 문 위 벽", source: "임의", ref: "structure.exits", component: "Building.tsx", note: "user request; lid at the opening head's bottom, colour placeholder" })} />
       )}
       {ENTRANCES.map(({ opening }, k) => (
         <group key={opening}>

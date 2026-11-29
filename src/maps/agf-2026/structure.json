@@ -1072,11 +1072,284 @@
   },
   {
    "a": [
+    7770.7,
+    8488.7
+   ],
+   "b": [
+    7684.3,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7660.3,
+    8488.7
+   ],
+   "b": [
+    7573.9,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7558.3,
+    8488.7
+   ],
+   "b": [
+    7471.9,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7440.7,
+    8488.7
+   ],
+   "b": [
+    7354.2,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7338.6,
+    8488.7
+   ],
+   "b": [
+    7252.2,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7228.2,
+    8488.7
+   ],
+   "b": [
+    7141.8,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    7672.3,
+    8200.6
+   ],
+   "b": [
+    7672.3,
+    8236.6
+   ],
+   "side": "exit-pillar",
+   "heightM": 6,
+   "thicknessM": 0.8
+  },
+  {
+   "a": [
+    7240.2,
+    8200.6
+   ],
+   "b": [
+    7240.2,
+    8236.6
+   ],
+   "side": "exit-pillar",
+   "heightM": 6,
+   "thicknessM": 0.8
+  },
+  {
+   "a": [
+    10795.3,
+    8488.7
+   ],
+   "b": [
+    10708.9,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10684.9,
+    8488.7
+   ],
+   "b": [
+    10598.5,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10582.9,
+    8488.7
+   ],
+   "b": [
+    10496.5,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10465.3,
+    8488.7
+   ],
+   "b": [
+    10378.8,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10363.2,
+    8488.7
+   ],
+   "b": [
+    10276.8,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10252.8,
+    8488.7
+   ],
+   "b": [
+    10166.4,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    10696.9,
+    8200.6
+   ],
+   "b": [
+    10696.9,
+    8236.6
+   ],
+   "side": "exit-pillar",
+   "heightM": 6,
+   "thicknessM": 0.8
+  },
+  {
+   "a": [
+    10264.8,
+    8200.6
+   ],
+   "b": [
+    10264.8,
+    8236.6
+   ],
+   "side": "exit-pillar",
+   "heightM": 6,
+   "thicknessM": 0.8
+  },
+  {
+   "a": [
+    13649.5,
+    8488.7
+   ],
+   "b": [
+    13563.1,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    13548.7,
+    8488.7
+   ],
+   "b": [
+    13462.2,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    13447.8,
+    8488.7
+   ],
+   "b": [
+    13361.4,
+    8488.7
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
     977.4,
     8186.2
    ],
    "b": [
     1073.4,
+    8186.2
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    12643.7,
+    8186.2
+   ],
+   "b": [
+    12739.7,
+    8186.2
+   ],
+   "side": "exit-door",
+   "heightM": 3,
+   "thicknessM": 0.2
+  },
+  {
+   "a": [
+    12898.1,
+    8186.2
+   ],
+   "b": [
+    12955.7,
     8186.2
    ],
    "side": "exit-door",
@@ -1240,7 +1513,8 @@
    ],
    "side": "lobby",
    "kind": "door",
-   "widthM": 2.0
+   "widthM": 2.0,
+   "heightM": 3
   },
   {
    "a": [
@@ -1253,7 +1527,8 @@
    ],
    "side": "lobby",
    "kind": "door",
-   "widthM": 1.2
+   "widthM": 1.2,
+   "heightM": 3
   },
   {
    "a": [

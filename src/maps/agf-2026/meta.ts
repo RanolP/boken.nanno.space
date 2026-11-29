@@ -81,6 +81,14 @@ export const meta: MapMeta = {
         "Pegasus 2025 원본 STL을 웹 로드뷰용 GLB로 경량화·메탈릭 재질 적용해 A02 LS 페가수스 포토존 조형물로 사용했습니다. / Decimated from the original Pegasus 2025 STL to GLB with a liquid-silver metallic finish for Booth A02's LS Pegasus photo zone.",
     },
     {
+      what: "파레이돌리아 공식 로고·캐릭터 일러스트·키 비주얼 (A14 부스) / Fareidolia official logos, character art & key visuals (Booth A14)",
+      holder: "NEXON Korea Corporation / NEXON Games Co., Ltd.",
+      source_url: "https://fareidolia.nexon.com/events/2026/12/AGF2026",
+      license_or_terms: "© NEXON Korea Corporation & NEXON Games Co., Ltd. All Rights Reserved.",
+      usage_note:
+        "로드뷰 A14 타소가레관 부스의 상부 대형 LED·플로팅 로고, 다다미 포토존·2층 주방 등신대, 시연존·스테이지 화면 및 샤미의 파뽑기 알바 그래픽 재현에 사용했습니다. / Used to reproduce Booth A14 Tasogarekan's overhead LEDs, floating logos, tatami and kitchen standees, demo and mini-stage screens, and Shami's green onion sign in road view.",
+    },
+    {
       what: "아스트라에 오라티오 공식 로고·캐릭터 일러스트·키 비주얼 (A33 부스) / Astrae Oratio official logos, character art & key visuals (Booth A33)",
       holder: "Dynamis One / NCSOFT",
       source_url: "https://astraeoratio.plaync.com/ko-kr/conts/agf2026",

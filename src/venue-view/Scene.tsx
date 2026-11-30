@@ -12,7 +12,7 @@ import { AREA_STYLE, BAKED, FLOOR, bakedDir, drawAreaLabel, floorDecals, floorLa
 import { useTextureFile } from "./textures";
 import { DebugProbe, debug } from "./DebugInspector";
 import { inkOn } from "./contrast";
-import type { MoveInput, Pose, ViewMode } from "./walk";
+import { clickSlopPx, type MoveInput, type Pose, type ViewMode } from "./walk";
 
 type Booth = MapData["booths"][number];
 type Area = MapData["areas"][number];
@@ -227,7 +227,7 @@ const AreaMesh = ({ area: a, m, markers, images, fontReady, onSelect }: AreaMesh
         onClick: (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
           // A drag (orbit or look-around) that ends on the stage is not a pick.
-          if (e.delta > 4) return;
+          if (e.delta > clickSlopPx()) return;
           onSelect(stageKey(stage));
         },
       }

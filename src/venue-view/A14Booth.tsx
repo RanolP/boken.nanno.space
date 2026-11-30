@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
+import { clickSlopPx } from "./walk";
 import { A14_DEMO_SEAT_XS } from "./a14Layout";
 import {
   makeArchedWindowTexture,
@@ -666,7 +667,7 @@ export const A14Booth = ({ booth, m, fontReady, onSelect }: A14BoothProps) => {
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (e.delta > 4) return;
+    if (e.delta > clickSlopPx()) return;
     onSelect(booth.code);
   };
 

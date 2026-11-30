@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import type { MoveInput, ViewMode } from "./walk";
+import { setMouseOnly, useMouseOnly, type MoveInput, type ViewMode } from "./walk";
 import { useAimBooth, useAimDoorOpen, useAimStage, usePointerLocked, useTeleportable } from "./roadInteract";
 import type { MapData } from "../maps/types";
 import { STAGE } from "../maps/types";
@@ -70,6 +70,7 @@ let roadHelpShown = false;
 const HelpDialog = ({ storageKey, media, className, children }: { storageKey: string; media: string; className?: string; children: ReactNode }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const skip = useRef<HTMLInputElement>(null);
+  const mouseOnly = useMouseOnly();
   useEffect(() => {
     let hidden = false;
     try {
@@ -77,10 +78,11 @@ const HelpDialog = ({ storageKey, media, className, children }: { storageKey: st
     } catch {
       // Private mode: nothing stored, so it shows.
     }
-    if (roadHelpShown || !matchMedia(media).matches || hidden) return;
+    // Mouse-only mode has its own on-screen pad; keyboard help would only be in the way.
+    if (roadHelpShown || !matchMedia(media).matches || hidden || mouseOnly) return;
     roadHelpShown = true;
     dialog.current?.showModal();
-  }, [storageKey, media]);
+  }, [storageKey, media, mouseOnly]);
   const close = () => {
     if (skip.current?.checked) {
       try {
@@ -246,6 +248,17 @@ const RoadHelp = () => (
         </g>
       </svg>
       </div>
+      {/* No keyboard (eye-tracking or head mouse): one click here switches to on-screen buttons and never captures the mouse. */}
+      <button
+        type="button"
+        className="road-help-mouse-only"
+        onClick={(e) => {
+          setMouseOnly(true);
+          e.currentTarget.closest("dialog")?.close();
+        }}
+      >
+        키보드 없이 마우스만 쓰기 / Use without a keyboard
+      </button>
     </HelpDialog>
     <TouchHelp />
     </>
@@ -524,3 +537,96 @@ const VIEWS: { id: ViewMode; label: string }[] = [
   { id: "drone", label: "드론 뷰 / Drone view" },
   { id: "road", label: "로드뷰 / Road view" },
 ];
+
+interface MouseModeToggleProps {
+  on: boolean;
+  onChange: (on: boolean) => void;
+}
+
+/** Turns mouse-only mode (walk.ts) on and off; large enough to hit with a gaze or head pointer. */
+export const MouseModeToggle = ({ on, onChange }: MouseModeToggleProps) => (
+  <button type="button" className="mouse-mode" aria-pressed={on} onClick={() => onChange(!on)}>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+      <rect x="6" y="2" width="12" height="20" rx="6" />
+      <path d="M12 2v8M6 10h12" />
+    </svg>
+    마우스만 사용 / Mouse only
+  </button>
+);
+
+interface MousePadProps {
+  view: ViewMode;
+  input: MoveInput;
+}
+
+type PadButton = { label: string; icon: string; nudge: Partial<MoveInput["nudge"]> };
+
+const TURN = Math.PI / 6;
+const TILT = Math.PI / 18;
+/** Road: metres per step (stops short of anything in the way). Drone: pan as a share of the view distance. */
+const ROAD_STEP_M = 3;
+const DRONE_PAN = 0.2;
+const DRONE_ZOOM = 0.35;
+
+const PAD: Record<ViewMode, PadButton[][]> = {
+  road: [
+    [
+      { label: "왼쪽으로 돌기 / Turn left", icon: "↶", nudge: { yaw: TURN } },
+      { label: "앞으로 / Forward", icon: "▲", nudge: { f: ROAD_STEP_M } },
+      { label: "오른쪽으로 돌기 / Turn right", icon: "↷", nudge: { yaw: -TURN } },
+    ],
+    [
+      { label: "왼쪽으로 / Step left", icon: "◀", nudge: { s: -ROAD_STEP_M } },
+      { label: "뒤로 / Back", icon: "▼", nudge: { f: -ROAD_STEP_M } },
+      { label: "오른쪽으로 / Step right", icon: "▶", nudge: { s: ROAD_STEP_M } },
+    ],
+    [
+      { label: "위 보기 / Look up", icon: "⤒", nudge: { pitch: TILT } },
+      { label: "아래 보기 / Look down", icon: "⤓", nudge: { pitch: -TILT } },
+    ],
+  ],
+  drone: [
+    [
+      { label: "왼쪽으로 돌리기 / Rotate left", icon: "↶", nudge: { yaw: -TURN } },
+      { label: "위로 이동 / Pan up", icon: "▲", nudge: { f: DRONE_PAN } },
+      { label: "오른쪽으로 돌리기 / Rotate right", icon: "↷", nudge: { yaw: TURN } },
+    ],
+    [
+      { label: "왼쪽으로 이동 / Pan left", icon: "◀", nudge: { s: -DRONE_PAN } },
+      { label: "아래로 이동 / Pan down", icon: "▼", nudge: { f: -DRONE_PAN } },
+      { label: "오른쪽으로 이동 / Pan right", icon: "▶", nudge: { s: DRONE_PAN } },
+    ],
+    [
+      { label: "확대 / Zoom in", icon: "+", nudge: { zoom: DRONE_ZOOM } },
+      { label: "축소 / Zoom out", icon: "−", nudge: { zoom: -DRONE_ZOOM } },
+      { label: "위에서 보기 / More top-down", icon: "⤒", nudge: { pitch: TILT } },
+      { label: "옆에서 보기 / More sideways", icon: "⤓", nudge: { pitch: -TILT } },
+    ],
+  ],
+};
+
+/**
+ * Mouse-only mode, bottom left: big buttons standing in for WASD, mouse look and the wheel, one fixed step per click,
+ * so a dwell click from an eye tracker moves a predictable amount. Each says what it does in a tooltip and to screen readers.
+ */
+export const MousePad = ({ view, input }: MousePadProps) => (
+  <div className="mouse-pad" role="group" aria-label="화면 이동 / Move the view">
+    {PAD[view].map((row, i) => (
+      <div key={i} className="mouse-pad-row">
+        {row.map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            aria-label={b.label}
+            title={b.label}
+            onClick={() => {
+              for (const [k, v] of Object.entries(b.nudge) as [keyof MoveInput["nudge"], number][]) input.nudge[k] += v;
+            }}
+          >
+            <span aria-hidden>{b.icon}</span>
+          </button>
+        ))}
+      </div>
+    ))}
+  </div>
+);

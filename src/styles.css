@@ -358,3 +358,33 @@ body { background: var(--bg); color: var(--fg); }
 .dbg-hud { position: absolute; left: 8px; bottom: 8px; max-width: min(560px, calc(100% - 16px)); padding: 6px 8px; font: 11px/1.35 ui-monospace, monospace; color: #e8e8e8; background: rgba(0, 0, 0, 0.7); border-radius: 4px; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dbg-what { font-weight: 700; font-size: 13px; color: #fff; }
 .dbg-dim { opacity: 0.65; font-weight: 400; }
+/* Mouse-only mode (eye-tracking or head mouse, no keyboard): the on/off toggle, the on-screen pad, and bigger targets. */
+.mouse-mode { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fffe; font: inherit; font-size: 13px; color: var(--fg); cursor: pointer; }
+.mouse-mode svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.mouse-mode[aria-pressed="true"] { background: var(--fg); color: #fff; border-color: var(--fg); }
+.road-help .road-help-mouse-only { background: none; box-shadow: inset 0 0 0 1px #8fa4ff; color: #fff; padding: 10px 0; }
+.road-help .road-help-mouse-only:hover { background: #3b5bdb55; }
+.mouse-pad { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 12px; background: #14161ccc; box-shadow: 0 0 0 1px #5b4fd6, 0 4px 12px #0004; }
+.mouse-pad-row { display: flex; gap: 8px; }
+/* 64px buttons, 8px apart: a gaze pointer wobbles by about that much. */
+.mouse-pad button { display: grid; place-items: center; width: 64px; height: 64px; border: 0; border-radius: 10px; background: #2a2d38; color: #fff; font: inherit; font-size: 26px; line-height: 1; cursor: pointer; box-shadow: inset 0 0 0 1px #5b6070; }
+.mouse-pad-row:last-child button { width: 64px; height: 48px; font-size: 22px; }
+/* Hover is where a dwell click will land, so it shows plainly. */
+.mouse-pad button:hover { background: #3b5bdb; box-shadow: inset 0 0 0 2px #fff; }
+.mouse-pad button:active { background: #5b4fd6; }
+.mouse-only .hint { display: none; }
+.mouse-only .segmented button, .mouse-only .mouse-mode { min-height: 44px; padding-inline: 14px; font-size: 14px; }
+.mouse-only .legend button { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+.mouse-only .results button { min-height: 48px; align-items: center; }
+.mouse-only .close { width: 56px; height: 56px; top: 4px; right: 4px; font-size: 32px; border-radius: 8px; }
+.mouse-only .close:hover { background: #0001; }
+.mouse-only .panel.has-logo .close:hover { background: #fff3; }
+.mouse-only .stage-nav { width: 48px; height: 48px; font-size: 28px; }
+.mouse-only .nt-prev, .mouse-only .nt-next { width: 48px; height: 48px; }
+@media (max-width: 700px) {
+  .mouse-pad button { width: 52px; height: 52px; font-size: 22px; }
+  .mouse-pad-row:last-child button { width: 52px; height: 40px; }
+}
+.mouse-only .panel h1 { padding-right: 56px; }
+/* Mouse-only: the booth probe follows the pointer (RoadRig sets --aim-*), so what a click opens shows before the click. */
+.mouse-only .booth-probe { left: var(--aim-x, 50%); top: var(--aim-y, 50%); transform: translate(var(--aim-tx, 20px), 24px); }

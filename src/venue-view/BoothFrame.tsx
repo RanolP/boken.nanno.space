@@ -9,7 +9,7 @@ import { isCustomBooth } from "./customBooths";
 import { debug } from "./DebugInspector";
 import { useAimBooth } from "./roadInteract";
 import { INK_DARK, INK_LIGHT, WALLS, inkOn, logoPlate, logoSamples, type Ink } from "./contrast";
-import { POST_M, boothPosts, rectOf, type ViewMode } from "./walk";
+import { POST_M, boothPosts, clickSlopPx, rectOf, type ViewMode } from "./walk";
 import { BAKED, FONT, bakedDir, drawAtlas, fontUrl, packAtlas, type Tile, type UvOf } from "./bake.ts";
 
 /**
@@ -79,7 +79,7 @@ export const Booths = ({ data, booths, selected, view, onSelect }: BoothsProps) 
   const pick = (boothOf: (e: ThreeEvent<MouseEvent>) => number | null) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     // A drag (orbit or look-around) that ends on a booth is not a pick.
-    if (e.delta > 4) return;
+    if (e.delta > clickSlopPx()) return;
     const i = boothOf(e);
     if (i != null) onSelect(booths[i]?.code ?? null);
   };
@@ -258,7 +258,7 @@ const RoadBooths = ({ data, booths, font, logos, onSelect }: RoadPartProps) => {
   const a33 = useMemo(() => (data.id === "agf-2026" ? booths.find((b) => b.code === "A33") ?? null : null), [data, booths]);
   const pick = (boothOf: (e: ThreeEvent<MouseEvent>) => number | null) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (e.delta > 4) return;
+    if (e.delta > clickSlopPx()) return;
     const i = boothOf(e);
     if (i != null) onSelect(standard[i]?.code ?? null);
   };

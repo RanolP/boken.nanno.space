@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
+import { clickSlopPx } from "./walk";
 import { A02_DEMO_ROW_XS } from "./a02Layout";
 import { debug } from "./DebugInspector";
 
@@ -2189,7 +2190,7 @@ export const A02Booth = ({ booth, m, fontReady, onSelect }: Props) => {
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (e.delta > 4) return;
+    if (e.delta > clickSlopPx()) return;
     onSelect(booth.code);
   };
 

@@ -7,8 +7,8 @@ import { Search } from "./booth-finder/Search";
 import { stageOfKey } from "./maps/types";
 import { Legend } from "./booth-finder/Legend";
 import { DebugHud } from "./venue-view/DebugInspector";
-import { BoothProbe, RoadHud, TouchControls, ViewToggle } from "./venue-view/ViewControls";
-import { isTypingTarget, newMoveInput, useMoveKeys, type MoveInput, type Pose, type ViewMode } from "./venue-view/walk";
+import { BoothProbe, MouseModeToggle, MousePad, RoadHud, TouchControls, ViewToggle } from "./venue-view/ViewControls";
+import { getMouseOnly, isTypingTarget, newMoveInput, setMouseOnly, useMouseOnly, useMoveKeys, type MoveInput, type Pose, type ViewMode } from "./venue-view/walk";
 
 // Shown only on demand, so each loads as its own chunk: the booth card (with react-tweet), the stage card, credits.
 const loadPanel = () => import("./booth-finder/Panel");
@@ -46,6 +46,7 @@ const MapView = ({ entry }: MapViewProps) => {
   const [input] = useState<MoveInput>(newMoveInput);
   const pose = useRef<Pose | null>(startPose(data));
   useMoveKeys(input);
+  const mouseOnly = useMouseOnly();
   // The booth card and the crawled notice posts (1.7 MB) load once the browser is idle, after the scene's own loading,
   // so a card usually draws its embeds on first paint without the download competing with the map. A card opened
   // sooner loads them itself.
@@ -89,7 +90,7 @@ const MapView = ({ entry }: MapViewProps) => {
     setSelected(null);
     // Road view: closing the card goes straight back to mouse look; the click is the gesture the lock needs.
     // Touch screens have no pointer lock (and no mouse look to return to).
-    if (view === "road" && matchMedia("(pointer: fine)").matches) void document.querySelector<HTMLCanvasElement>(".main canvas")?.requestPointerLock?.();
+    if (view === "road" && !getMouseOnly() && matchMedia("(pointer: fine)").matches) void document.querySelector<HTMLCanvasElement>(".main canvas")?.requestPointerLock?.();
   };
 
   const toggle = (cat: string) =>
@@ -101,7 +102,7 @@ const MapView = ({ entry }: MapViewProps) => {
     });
 
   return (
-    <div className="app">
+    <div className={mouseOnly ? "app mouse-only" : "app"}>
       <header className="header">
         <img className="logo" src={meta.logo} alt={`${data.title} logo`} />
         <div className="title">
@@ -142,8 +143,10 @@ const MapView = ({ entry }: MapViewProps) => {
           />
           <Legend categories={data.categories} hidden={hidden} onToggle={toggle} />
           <ViewToggle view={view} onChange={setView} />
+          <MouseModeToggle on={mouseOnly} onChange={setMouseOnly} />
         </div>
         {view === "road" && <TouchControls input={input} />}
+        {mouseOnly && <MousePad view={view} input={input} />}
         {view === "road" && <DebugHud />}
         {view === "road" && <RoadHud panelOpen={selectedBooth !== null || selectedStage !== null} />}
         {view === "road" && <BoothProbe data={data} />}

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { MapData } from "../maps/types";
+import { clickSlopPx } from "./walk";
 import { A33_PC_TIER_XS } from "./a33Layout";
 import {
   makeArtPanelTexture,
@@ -895,7 +896,7 @@ export const A33Booth = ({ booth, m, fontReady, onSelect }: A33BoothProps) => {
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (e.delta > 4) return;
+    if (e.delta > clickSlopPx()) return;
     onSelect(booth.code);
   };
 

@@ -3,7 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { stageKey, stageOfArea, type MapData, type StageId } from "../maps/types";
-import { isRunning, isTypingTarget, collide, freeSpotNear, lookBooth, lookFloorSpot, moveAxes, obstaclesOf, rectAt, rectOf, spotFacing, type MoveInput, type Pose } from "./walk";
+import { isRunning, isTypingTarget, collide, freeRun, freeSpotNear, lookBooth, lookFloorSpot, moveAxes, obstaclesOf, rectAt, rectOf, spotFacing, useMouseOnly, type MoveInput, type Pose } from "./walk";
 import { DOOR_REACH_M, doorLeaves, getAimBooth, getAimDoor, setAimBooth, setAimDoor, setAimStage, setPointerLocked, setTeleportable, toggleDoor } from "./roadInteract";
 import { BOOTH_H } from "./BoothFrame";
 
@@ -76,6 +76,8 @@ export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps)
   const fwd = useMemo(() => new THREE.Vector3(), []);
   const up = useMemo(() => new THREE.Vector3(), []);
   const step = useMemo(() => new THREE.Vector3(), []);
+  const sph = useMemo(() => new THREE.Spherical(), []);
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   useFrame((_, dt) => {
     const c = orbit;
     const g = goal.current;
@@ -101,6 +103,22 @@ export const DroneRig = ({ data, flyKey, selected, input, pose }: DroneRigProps)
       step.set(tx - c.target.x, 0, tz - c.target.z);
       c.target.add(step);
       camera.position.add(step);
+      c.update();
+    }
+    // Mouse-only pad steps: orbit, tilt, zoom and pan, eased in over a few frames.
+    const n = input.nudge;
+    if (n.yaw || n.pitch || n.zoom || n.f || n.s) {
+      goal.current = null;
+      const k = nudgeK(dt, reducedMotion.matches);
+      sph.setFromVector3(step.subVectors(camera.position, c.target));
+      const pan = sph.radius * takeNudge(n, "f", k);
+      const side = sph.radius * takeNudge(n, "s", k);
+      c.target.x = THREE.MathUtils.clamp(c.target.x + fwd.x * pan - fwd.z * side, 0, W);
+      c.target.z = THREE.MathUtils.clamp(c.target.z + fwd.z * pan + fwd.x * side, 0, D);
+      sph.theta += takeNudge(n, "yaw", k);
+      sph.phi = THREE.MathUtils.clamp(sph.phi - takeNudge(n, "pitch", k), 0.05, c.maxPolarAngle);
+      sph.radius = THREE.MathUtils.clamp(sph.radius * Math.exp(-takeNudge(n, "zoom", k)), c.minDistance, c.maxDistance);
+      camera.position.copy(c.target).add(step.setFromSpherical(sph));
       c.update();
     }
     pose.current = { x: c.target.x, z: c.target.z, yaw: Math.atan2(-fwd.x, -fwd.z) };
@@ -177,6 +195,10 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
   // input.jump.pressedAt buffers a press made just before landing; groundedAt gives coyote time; input.jump.held repeats on landing.
   const jumpRef = useRef({ y: 0, vy: 0, groundedAt: 0, used: false });
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
+  // Mouse-only mode: no pointer lock (nothing frees it without Esc); a click acts on the spot under the pointer, like a touch tap.
+  const mouseOnly = useMouseOnly();
+  // Mouse-only: the pointer over the canvas (NDC), aimed like the locked crosshair so the booth probe and outline show before a click.
+  const hover = useRef<THREE.Vector2 | null>(null);
 
   useLayoutEffect(() => {
     const p = pose.current ?? { x: W / 2, z: D / 2, yaw: 0 };
@@ -232,8 +254,13 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
         teleport();
         return;
       }
+      // A right click frees the captured mouse, so a mouse with no keyboard (no Esc) is never stuck in mouse look.
+      if (document.pointerLockElement === el && e.button === 2) {
+        document.exitPointerLock();
+        return;
+      }
       if (document.pointerLockElement === el || drag || (e.pointerType === "mouse" && e.button !== 0)) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, far: 0, touch: e.pointerType !== "mouse" };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, far: 0, touch: e.pointerType !== "mouse" || mouseOnly };
     };
     // User: touch has no crosshair, so a tap acts on the spot under the finger: the door, booth or stage there, else
     // the walker glides to that floor spot. Same rules as the locked click, aimed along the tap's ray instead.
@@ -319,7 +346,8 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
       // Touch: the tap already acted on pointerup (browsers send no click for a tap while another finger, such as the
       // stick's, is down). The click a lone tap still produces would land on the card backdrop (.panel-dim) that tap just
       // opened and close it, or reach R3F as a miss: swallow it. Never lock (phones have no pointer lock).
-      if (lastType !== "mouse" && (e.target === el || e.timeStamp < swallowUntil)) {
+      // Mouse-only mode takes the same path, but only for the canvas click itself (it follows pointerup at once).
+      if ((lastType !== "mouse" && (e.target === el || e.timeStamp < swallowUntil)) || (mouseOnly && e.target === el)) {
         e.stopPropagation();
         e.preventDefault();
         return;
@@ -333,13 +361,16 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
       if (document.pointerLockElement === el && !panelOpen.current) look(e.movementX, e.movementY);
     };
     const lockChange = () => setPointerLocked(document.pointerLockElement === el);
+    // Turning mouse-only on while the mouse is captured frees it (there may be no Esc to do it).
+    if (mouseOnly && document.pointerLockElement === el) document.exitPointerLock();
     window.addEventListener("click", lockClick, true);
     window.addEventListener("mousemove", lockMove);
     document.addEventListener("pointerlockchange", lockChange);
     const move = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag.far = Math.max(drag.far, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
-      if (panelOpen.current) {
+      // Mouse-only: the jitter of a press does not turn the view; only a deliberate drag past the slop looks around.
+      if (panelOpen.current || (mouseOnly && drag.far < MOUSE_ONLY_SLOP_PX)) {
         drag.x = e.clientX;
         drag.y = e.clientY;
         return;
@@ -351,7 +382,8 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
     };
     const up = (e: PointerEvent) => {
       if (drag?.id !== e.pointerId) return;
-      const tap = drag.touch && drag.far < TAP_SLOP_PX && e.timeStamp - drag.t < TAP_MS;
+      // Mouse-only: gaze and head pointers jitter and dwell clicks hold a while, so the slop is wider and a long press still counts.
+      const tap = drag.touch && drag.far < (mouseOnly ? MOUSE_ONLY_SLOP_PX : TAP_SLOP_PX) && (mouseOnly || e.timeStamp - drag.t < TAP_MS);
       drag = null;
       if (!tap) return;
       swallowUntil = e.timeStamp + TAP_CLICK_MS;
@@ -360,6 +392,24 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
     const cancel = (e: PointerEvent) => {
       if (drag?.id === e.pointerId) drag = null;
     };
+    const hoverMove = (e: PointerEvent) => {
+      if (!mouseOnly || e.pointerType !== "mouse") return;
+      const r = el.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      (hover.current ??= new THREE.Vector2()).set((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1);
+      // The probe follows the pointer (CSS in styles.css), on its left side near the right edge so it stays on screen.
+      const main = el.closest<HTMLElement>(".main");
+      main?.style.setProperty("--aim-x", `${x}px`);
+      main?.style.setProperty("--aim-y", `${y}px`);
+      main?.style.setProperty("--aim-tx", x > r.width - 340 ? "calc(-100% - 20px)" : "20px");
+    };
+    const hoverLeave = () => {
+      hover.current = null;
+    };
+    if (!mouseOnly) hover.current = null;
+    el.addEventListener("pointermove", hoverMove);
+    el.addEventListener("pointerleave", hoverLeave);
     el.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -371,11 +421,13 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
       if (document.pointerLockElement === el) document.exitPointerLock();
       setPointerLocked(false);
       el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", hoverMove);
+      el.removeEventListener("pointerleave", hoverLeave);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
     };
-  }, [gl, camera, booths, obstacles, stageAim, onSelect]);
+  }, [gl, camera, booths, obstacles, stageAim, onSelect, mouseOnly]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -414,6 +466,23 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
     const w = walker.current;
     const bob = bobRef.current;
     const { f, s } = panelOpen.current ? { f: 0, s: 0 } : moveAxes(input);
+    // Mouse-only pad: turns and tilts ease in; a step forward or back dashes like a tap, stopping short of anything in the way.
+    const n = input.nudge;
+    // Zoom is the drone's alone; a leftover would apply when switching back.
+    n.zoom = 0;
+    if (panelOpen.current) n.yaw = n.pitch = n.f = n.s = 0;
+    if (n.yaw || n.pitch) {
+      const k = nudgeK(rawDt, reducedMotion.matches);
+      w.yaw += takeNudge(n, "yaw", k);
+      pitch.current = THREE.MathUtils.clamp(pitch.current + takeNudge(n, "pitch", k), -1.2, 1.2);
+    }
+    if (n.f || n.s) {
+      // Heading of the step: forward is yaw, a step right turns it a quarter clockwise (yaw grows to the left).
+      const yaw = w.yaw + Math.atan2(-n.s, n.f);
+      const d = freeRun(w, yaw, Math.hypot(n.f, n.s), obstacles, W, D);
+      if (d > 0) glide.current = { x0: w.x, z0: w.z, x: w.x - Math.sin(yaw) * d, z: w.z - Math.cos(yaw) * d, t0: performance.now() / 1000 };
+      n.f = n.s = 0;
+    }
     const x0 = w.x;
     const z0 = w.z;
     const g = panelOpen.current ? null : glide.current;
@@ -481,8 +550,11 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
     if (ring) {
       const mark = tpMark.current;
       mark.t += dt;
-      const key = `${w.x.toFixed(2)},${w.z.toFixed(2)},${w.yaw.toFixed(3)},${pitch.current.toFixed(3)},${panelOpen.current}`;
-      if (document.pointerLockElement !== gl.domElement) {
+      const hv = hover.current;
+      const key = `${w.x.toFixed(2)},${w.z.toFixed(2)},${w.yaw.toFixed(3)},${pitch.current.toFixed(3)},${panelOpen.current},${hv?.x.toFixed(3)},${hv?.y.toFixed(3)}`;
+      // Mouse-only: aim along the ray under the pointer instead of the crosshair (not while a click's dash plays).
+      const hovering = mouseOnly && hv !== null && glide.current === null && document.pointerLockElement !== gl.domElement;
+      if (document.pointerLockElement !== gl.domElement && !hovering) {
         // Unlocked (touch): the ring marks where a tap is gliding to.
         ring.visible = glide.current !== null;
         if (glide.current) ring.position.set(glide.current.x, TP_RING_Y, glide.current.z);
@@ -496,11 +568,15 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
         mark.key = key;
         mark.t = 0;
         const eye = devEye.current?.h ?? EYE_H;
+        if (hovering) aimRay.setFromCamera(hv, camera);
+        else aimRay.set(camera.getWorldPosition(aimOrigin), camera.getWorldDirection(aimDir));
+        const ad = aimRay.ray.direction;
+        const ayaw = hovering ? Math.atan2(-ad.x, -ad.z) : w.yaw;
+        const apitch = hovering ? Math.asin(THREE.MathUtils.clamp(ad.y, -1, 1)) : pitch.current;
         // Looking at a booth: no teleport marker; the booth gets the aim outline and the probe HUD instead.
         // A door leaf under the crosshair within reach beats booth, stage and teleport aim alike.
         let di: number | null = null;
         if (!panelOpen.current && doorLeaves.size) {
-          aimRay.set(camera.getWorldPosition(aimOrigin), camera.getWorldDirection(aimDir));
           aimRay.far = DOOR_REACH_M;
           let best = Infinity;
           for (const leaf of doorLeaves) {
@@ -512,12 +588,13 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
           }
         }
         setAimDoor(di);
-        const bi = di !== null ? null : lookBooth(w, w.yaw, pitch.current, eye, BOOTH_H, obstacles, W, D);
+        const bi = di !== null ? null : lookBooth(w, ayaw, apitch, eye, BOOTH_H, obstacles, W, D);
         setAimBooth(bi === null ? null : (booths[bi]?.code ?? null));
-        const si = bi === null && di === null ? lookBooth(w, w.yaw, pitch.current, eye, BOOTH_H, stageAim.obs, W, D) : null;
+        const si = bi === null && di === null ? lookBooth(w, ayaw, apitch, eye, BOOTH_H, stageAim.obs, W, D) : null;
         aimStage.current = si === null ? null : stageAim.ids[si];
         setAimStage(aimStage.current);
-        const to = bi === null && si === null && di === null && !panelOpen.current ? teleportSpot(w, w.yaw, pitch.current, eye, obstacles, W, D) : null;
+        // Hovering marks where a click would dash to (a tap has no minimum distance); the crosshair, the teleport spot.
+        const to = bi === null && si === null && di === null && !panelOpen.current ? (hovering ? lookFloorSpot : teleportSpot)(w, ayaw, apitch, eye, obstacles, W, D) : null;
         ring.visible = to !== null;
         setTeleportable(to !== null);
         if (to) ring.position.set(to.x, TP_RING_Y, to.z);
@@ -552,6 +629,16 @@ export const RoadRig = ({ data, booths, flyKey, selected, input, pose, onSelect 
       </group>
     </group>
   );
+};
+
+/** Time constant (s) of the eased pad steps; with reduced motion a step applies at once. */
+const NUDGE_TAU = 0.1;
+const nudgeK = (dt: number, instant: boolean) => (instant ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) / NUDGE_TAU));
+/** Takes the share `k` of what is left of one pad step (all of it once it is tiny) and returns it. */
+const takeNudge = (n: MoveInput["nudge"], key: keyof MoveInput["nudge"], k: number) => {
+  const v = Math.abs(n[key]) < 1e-3 ? n[key] : n[key] * k;
+  n[key] -= v;
+  return v;
 };
 
 /** Drone distance from the walker when switching back from road view. */
@@ -590,6 +677,7 @@ const aimRay = new THREE.Raycaster();
 const tapNdc = new THREE.Vector2();
 // A touch press is a tap (interact) when it stays within this many CSS px and lifts within TAP_MS; otherwise it looked around.
 const TAP_SLOP_PX = 10;
+const MOUSE_ONLY_SLOP_PX = 32;
 // Event timestamps, not handler time: a janky frame that delays pointerup must not turn a tap into a long press.
 const TAP_MS = 600;
 // After a touch tap acts, its own click (sent up to ~300 ms later) is swallowed for this long.

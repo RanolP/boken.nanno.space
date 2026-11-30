@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { AreaKind, MapData } from "../maps/types";
 import { customBoothObstacles, isCustomBooth } from "./customBooths";
 import { openDoors } from "./roadInteract";
@@ -17,8 +17,54 @@ export type MoveInput = {
   stick: { f: number; s: number };
   run: boolean;
   jump: { held: boolean; pressedAt: number };
+  /**
+   * One-click steps from the mouse-only pad (MousePad), still to be applied; the rigs ease them in and zero them.
+   * yaw/pitch in radians (positive turns left/up); road: f metres to step forward (negative back); drone: f/s pan as a
+   * fraction of the view distance, zoom a log factor (positive zooms in).
+   */
+  nudge: { yaw: number; pitch: number; f: number; s: number; zoom: number };
 };
-export const newMoveInput = (): MoveInput => ({ keys: new Set(), stick: { f: 0, s: 0 }, run: false, jump: { held: false, pressedAt: -Infinity } });
+export const newMoveInput = (): MoveInput => ({
+  keys: new Set(),
+  stick: { f: 0, s: 0 },
+  run: false,
+  jump: { held: false, pressedAt: -Infinity },
+  nudge: { yaw: 0, pitch: 0, f: 0, s: 0, zoom: 0 },
+});
+
+/**
+ * Mouse-only mode, for a pointer with no keyboard (eye-tracking mouse, head mouse, switch-driven click): the pointer is
+ * never captured (there is no Esc to free it), a click acts on what is under the pointer, and on-screen buttons stand
+ * in for WASD and the wheel. Remembered across visits.
+ */
+const MOUSE_ONLY_KEY = "boken.mouseOnly";
+let mouseOnly = (() => {
+  try {
+    return localStorage.getItem(MOUSE_ONLY_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+const mouseOnlySubs = new Set<() => void>();
+export const getMouseOnly = () => mouseOnly;
+export const setMouseOnly = (v: boolean) => {
+  if (v === mouseOnly) return;
+  mouseOnly = v;
+  try {
+    if (v) localStorage.setItem(MOUSE_ONLY_KEY, "1");
+    else localStorage.removeItem(MOUSE_ONLY_KEY);
+  } catch {
+    // Private mode: it lasts for this visit.
+  }
+  mouseOnlySubs.forEach((f) => f());
+};
+/** How far (CSS px) a mouse press may stray and still count as a click on the 3D map: gaze and head pointers jitter. */
+export const clickSlopPx = () => (mouseOnly ? 32 : 4);
+export const useMouseOnly = () =>
+  useSyncExternalStore(
+    (f) => (mouseOnlySubs.add(f), () => void mouseOnlySubs.delete(f)),
+    () => mouseOnly,
+  );
 /** Floor point (world x/z, meters) and heading; yaw 0 faces -z (map north), positive turns left. */
 export type Pose = { x: number; z: number; yaw: number };
 /** Axis-aligned floor rectangle in world meters. */

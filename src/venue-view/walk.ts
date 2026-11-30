@@ -178,8 +178,9 @@ export const isRunning = (input: MoveInput) => input.run || input.keys.has("fast
  */
 /** User: openings[54], openings[55] on the hall-1 end wall are cargo entrances with the roll shutter down (closed, solid); openings[56..59] are hall doors (a left click on the aimed door toggles them).
  * Building draws them; here they block the walker. A hall door's id in openDoors is HALL_DOOR_IDX_BASE + opening index (past every wall index). */
-export const SHUTTER_OPENINGS = new Set([54, 55]);
-export const HALL_DOOR_OPENINGS = new Set([56, 57, 58, 59]);
+// User: Hall 5's end wall is the mirror of Hall 1's: openings[23], openings[24] are shuttered cargo entrances, openings[14..22] hall doors.
+export const SHUTTER_OPENINGS = new Set([54, 55, 23, 24]);
+export const HALL_DOOR_OPENINGS = new Set([56, 57, 58, 59, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
 export const HALL_DOOR_IDX_BASE = 100000;
 
 export const obstaclesOf = (data: MapData, booths: Booth[]): Obstacles => {

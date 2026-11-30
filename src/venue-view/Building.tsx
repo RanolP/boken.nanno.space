@@ -75,6 +75,13 @@ const EXTENDED_OPENINGS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13]);
 // User: walls[64..59] (the rest of the hall-1 end wall, split by openings[54..59]) join the merged wall the same way; the
 // openings stay open and U keeps counting across them so the tiles line up as one wall.
 const CORNER_WALLS = [67, 66, 65, 64, 63, 62, 61, 60, 59];
+/** User: Hall 5's end wall gets the same merged wall: walls[15..28] chained on from walls[14]'s far (+x) end, the mirror of Hall 1's
+ * (KINTEX's official Hall 5 photos show the same brick band, shutters and doors). Each chain starts at its anchor wall's `end`. */
+const CHAINS = [
+  { walls: CORNER_WALLS, anchor: 0, end: "a" },
+  { walls: [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28], anchor: 14, end: "b" },
+] as const;
+const CHAIN_WALLS = new Set<number>(CHAINS.flatMap((c) => c.walls));
 /** User: the two wide gaps in that chain (openings[54], openings[55]) are cargo entrances (user first called them fire shutters, then corrected) closed by a roll shutter, from the floor up to the top of ochre row 0;
  * the merged wall carries on above them. Slat pitch, depth and shade are placeholders. */
 const SHUTTER_T_M = 0.12;
@@ -249,10 +256,16 @@ export const Building = ({ data, mode }: Props) => {
       return ((p[0] * (b[0] - a[0]) + p[1] * (b[1] - a[1])) / len) * m;
     };
     const base = CAD_ONLY ? wallMat : roadWallMat;
-    const out = new Map<string, { mats: THREE.Material[]; tex: THREE.Texture; back: THREE.Texture; y0: number; seg?: [[number, number], [number, number]]; geo?: THREE.BufferGeometry; runs?: Run[] }>();
+    const out = new Map<string, { mats: THREE.Material[]; tex: THREE.Texture; back: THREE.Texture; y0: number; seg?: [[number, number], [number, number]]; geo?: THREE.BufferGeometry; runs?: Run[]; ois?: number[] }>();
+    // Anchor walls cut back by the merged chain at their corner (structure.walls index -> remaining segment).
+    const trims = new Map<number, [[number, number], [number, number]]>();
+    const shutterRuns: Run[] = [];
+    const shutterOis: number[] = [];
     // One pattern over the whole wall line: V spans floor..H for every piece (a head shows only its y0..y1 slice),
     // U is metres along the line from a shared origin, so rows and tile joints run on across pieces.
     const H = s.ceilingM;
+    const cut = Math.min(doorH, H);
+    const shutterTop = cut + (H - cut) / WALL_TILE_ROWS;
     // One image for every piece (drawn by `npm run bake`, see bake.ts drawWallBakes): clones share it, so it uploads once.
     const { wall: bakeTex, wallCorner: cornerTex } = wallFaces;
     const period = tileW * BAKE_PERIOD_TILES;
@@ -287,20 +300,22 @@ export const Building = ({ data, mode }: Props) => {
     // User: walls[65..67] are one merged wall (a mitered extrusion along the chain), not overlapping boxes:
     // box ends overlapped at the corners and either flickered or showed a white end cap.
     // Chain order from walls[0] backwards; the end touching walls[0] runs on t/2 to cover the corner square, and walls[0]'s box starts after it.
-    const chain = CORNER_WALLS.map((i) => s.walls[i]).filter(Boolean);
-    const w0 = s.walls[0];
+    CHAINS.forEach(({ walls, anchor, end }, ci) => {
+    const chain = walls.map((i) => s.walls[i]).filter(Boolean);
+    const w0 = s.walls[anchor];
     if (chain.length && w0) {
       const t = chain[0].thicknessM;
+      // The corner on the anchor's outer edge and the way U runs from it along the chain (Hall 1: U = 0 there, counting down; Hall 5: counting up).
+      const sign = end === "a" ? -1 : 1;
+      const uCorner = end === "a" ? along(w0.a, w0.b, w0.a) - t / 2 - originU : along(w0.a, w0.b, w0.b) + t / 2 - originU;
+      const j0 = end === "a" ? w0.a : w0.b;
       // Points from walls[0]'s joint back along the chain, in metres (x, z).
       // solid[k]: segment pts[k]..pts[k+1] is wall; false = an opening between two chain walls (no faces, U still advances).
             const pts: [number, number][] = [];
       const solid: boolean[] = [];
       // headY[k]: that opening is a cargo entrance or a hall door, so the wall runs on above it from this height.
       const headY: (number | undefined)[] = [];
-      const shutterRuns: Run[] = [];
-      const cut = Math.min(doorH, H);
-      const shutterTop = cut + (H - cut) / WALL_TILE_ROWS;
-      let joint: [number, number] = w0.a;
+      let joint: [number, number] = j0;
       for (const w of chain) {
         if (!pts.length) pts.push([joint[0] * m, joint[1] * m]);
         else if (!near(w.a, joint) && !near(w.b, joint)) {
@@ -312,7 +327,7 @@ export const Building = ({ data, mode }: Props) => {
           const oi = s.openings.findIndex((o) => (near(o.a, from) && near(o.b, joint)) || (near(o.a, joint) && near(o.b, from)));
           // User: openings[56..59] (the four short ones) are hall doors, headed at the door height like the exit doors.
           headY[solid.length - 1] = SHUTTER_OPENINGS.has(oi) ? shutterTop : HALL_DOOR_OPENINGS.has(oi) ? cut : undefined;
-          if (SHUTTER_OPENINGS.has(oi)) shutterRuns.push(run(from, joint, m));
+          if (SHUTTER_OPENINGS.has(oi)) shutterRuns.push(run(from, joint, m)), shutterOis.push(oi);
         }
         const far = near(w.a, joint) ? w.b : w.a;
         pts.push([far[0] * m, far[1] * m]);
@@ -359,8 +374,8 @@ export const Building = ({ data, mode }: Props) => {
       // u on each side face = minus that side's own arc length back from the joint end, so u = 0 at the corner (walls[0]'s run start, originU).
       // The corner point on the outer side is where walls[0]'s face begins: originU is measured to walls[0].a - t/2, i.e. that outer edge.
       const startU = (S: number[][]) => {
-        const out: number[] = [0];
-        for (let k = 1; k < S.length; k++) out.push(out[k - 1] - Math.hypot(S[k][0] - S[k - 1][0], S[k][1] - S[k - 1][1]));
+        const out: number[] = [uCorner];
+        for (let k = 1; k < S.length; k++) out.push(out[k - 1] + sign * Math.hypot(S[k][0] - S[k - 1][0], S[k][1] - S[k - 1][1]));
         return out;
       };
       const g0 = idx.length;
@@ -375,9 +390,9 @@ export const Building = ({ data, mode }: Props) => {
           quad([[a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], top, b[1]], [a[0], top, a[1]]], [U(us[k]), U(us[k + 1]), U(us[k + 1]), U(us[k])], [0, 0, top / H, top / H]);
         }
       }
-      // End cap at the walls[0] joint continues walls[0]'s face: u from 0 (outer edge) to t.
-      const outer = Math.hypot(L[0][0] - w0.a[0] * m, L[0][1] - w0.a[1] * m) > Math.hypot(R[0][0] - w0.a[0] * m, R[0][1] - w0.a[1] * m) ? [L[0], R[0]] : [R[0], L[0]];
-      quad([[outer[0][0], 0, outer[0][1]], [outer[1][0], 0, outer[1][1]], [outer[1][0], top, outer[1][1]], [outer[0][0], top, outer[0][1]]], [U(0), U(t), U(t), U(0)], [0, 0, top / H, top / H]);
+      // End cap at the anchor joint continues the anchor's face: u from the outer edge t on into the anchor.
+      const outer = Math.hypot(L[0][0] - j0[0] * m, L[0][1] - j0[1] * m) > Math.hypot(R[0][0] - j0[0] * m, R[0][1] - j0[1] * m) ? [L[0], R[0]] : [R[0], L[0]];
+      quad([[outer[0][0], 0, outer[0][1]], [outer[1][0], 0, outer[1][1]], [outer[1][0], top, outer[1][1]], [outer[0][0], top, outer[0][1]]], [U(uCorner), U(uCorner - sign * t), U(uCorner - sign * t), U(uCorner)], [0, 0, top / H, top / H]);
       groups.push([g0, idx.length - g0, 1]);
       const g1 = idx.length;
       for (let k = 0; k < L.length - 1; k++) if (solid[k] || headY[k] !== undefined) quad([[L[k][0], top, L[k][1]], [L[k + 1][0], top, L[k + 1][1]], [R[k + 1][0], top, R[k + 1][1]], [R[k][0], top, R[k][1]]], [0, 0, 0, 0], [0, 0, 0, 0]);
@@ -391,6 +406,32 @@ export const Building = ({ data, mode }: Props) => {
         // Underside of the wall above a shutter.
         if (y1 < top) quad([[L[k][0], y1, L[k][1]], [R[k][0], y1, R[k][1]], [R[k + 1][0], y1, R[k + 1][1]], [L[k + 1][0], y1, L[k + 1][1]]], [0, 0, 0, 0], [0, 0, 0, 0]);
       }
+      groups.push([g1, idx.length - g1, 0]);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      groups.forEach(([st, c, mi]) => geo.addGroup(st, c, mi));
+      geo.computeVertexNormals();
+      const tex = cornerTex.clone();
+      tex.needsUpdate = true;
+      const face = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide });
+      out.set(`chain${ci}`, { mats: [new THREE.MeshStandardMaterial({ color: (base as THREE.MeshStandardMaterial).color, side: THREE.DoubleSide }), face, face, face, face, face], tex, back: tex, y0: 0, geo });
+      // The anchor now stops at the merged corner: trim its box by t at the joint (u still measured from the absolute position).
+      const lenPx = Math.hypot(w0.b[0] - w0.a[0], w0.b[1] - w0.a[1]);
+      const k = w0.thicknessM / m / lenPx;
+      const seg: [[number, number], [number, number]] =
+        end === "a"
+          ? [[w0.a[0] + (w0.b[0] - w0.a[0]) * k, w0.a[1] + (w0.b[1] - w0.a[1]) * k], w0.b]
+          : [w0.a, [w0.b[0] - (w0.b[0] - w0.a[0]) * k, w0.b[1] - (w0.b[1] - w0.a[1]) * k]];
+      trims.set(anchor, seg);
+      if (TEXTURED_WALLS.has(anchor)) {
+        add(`w${anchor}`, seg[0], seg[1], w0.thicknessM, 0, w0.heightM);
+        const e = out.get(`w${anchor}`);
+        if (e) e.seg = seg;
+      }
+    }
+    });
       if (shutterRuns.length) {
         // Roll-shutter slats: a light face, a dark groove at each joint, a thin highlight under it; repeats every SHUTTER_SLAT_M.
         const c = document.createElement("canvas");
@@ -408,27 +449,8 @@ export const Building = ({ data, mode }: Props) => {
         st.repeat.set(1, shutterTop / SHUTTER_SLAT_M);
         st.colorSpace = THREE.SRGBColorSpace;
         const sm = new THREE.MeshStandardMaterial({ map: st, metalness: 0.5, roughness: 0.45 });
-        out.set("shutter", { mats: [sm, sm, sm, sm, sm, sm], tex: st, back: st, y0: shutterTop, runs: shutterRuns });
+        out.set("shutter", { mats: [sm, sm, sm, sm, sm, sm], tex: st, back: st, y0: shutterTop, runs: shutterRuns, ois: shutterOis });
       }
-      groups.push([g1, idx.length - g1, 0]);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      geo.setIndex(idx);
-      groups.forEach(([st, c, mi]) => geo.addGroup(st, c, mi));
-      geo.computeVertexNormals();
-      const tex = cornerTex.clone();
-      tex.needsUpdate = true;
-      const face = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide });
-      out.set("chain", { mats: [new THREE.MeshStandardMaterial({ color: (base as THREE.MeshStandardMaterial).color, side: THREE.DoubleSide }), face, face, face, face, face], tex, back: tex, y0: 0, geo });
-      // walls[0] now starts after the merged corner: trim its box by t at the joint (u still measured from the untrimmed end).
-      const lenPx = Math.hypot(w0.b[0] - w0.a[0], w0.b[1] - w0.a[1]);
-      const k = w0.thicknessM / m / lenPx;
-      const a0: [number, number] = [w0.a[0] + (w0.b[0] - w0.a[0]) * k, w0.a[1] + (w0.b[1] - w0.a[1]) * k];
-      add("w0", a0, w0.b, w0.thicknessM, 0, w0.heightM);
-      const e = out.get("w0");
-      if (e) e.seg = [a0, w0.b];
-    }
     // Entrance prisms (sketch #5). User: they stand on the hall side (inside, -z of the lobby wall line), not the lobby.
     const ents = ENTRANCES.flatMap(({ opening, label }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, k }] : []));
     if (ents.length) {
@@ -960,12 +982,16 @@ export const Building = ({ data, mode }: Props) => {
     });
     // User: on extended walls row 0 is filled with a copy of row 1 (rows are identical), so they start at the door height;
     // an extended opening keeps its hole and is headed only from row 1's bottom.
-    const cut = Math.min(doorH, H);
     const headCut = cut + (H - cut) / WALL_TILE_ROWS;
     s.walls.forEach((w, i) => {
-      if (EXTENDED_WALLS.has(i)) add(`w${i}u`, w.a, w.b, w.thicknessM, cut, w.heightM);
+      const [wa, wb] = trims.get(i) ?? [w.a, w.b];
+      if (EXTENDED_WALLS.has(i)) add(`w${i}u`, wa, wb, w.thicknessM, cut, w.heightM);
       // User: "walls[2]도 최하단에 패널 안들어간거 채우자": the band below the door height gets the same bake as walls[1]'s, on the same U.
-      if (EXTENDED_WALLS.has(i)) add(`w${i}`, w.a, w.b, w.thicknessM, 0, cut);
+      if (EXTENDED_WALLS.has(i)) add(`w${i}`, wa, wb, w.thicknessM, 0, cut);
+      for (const key of [`w${i}`, `w${i}u`]) {
+        const e = trims.has(i) ? out.get(key) : undefined;
+        if (e) e.seg = [wa, wb];
+      }
     });
     s.openings.forEach((o, i) => {
       if (EXTENDED_OPENINGS.has(i)) add(`o${i}`, o.a, o.b, HEAD_EXT_M, Math.max(headCut, o.heightM ?? 0), H);
@@ -1031,15 +1057,16 @@ export const Building = ({ data, mode }: Props) => {
   const isExitDoor = (w: { a: [number, number]; b: [number, number] }) =>
     (s.exits ?? []).some((e) => e.doors.some((d) => (near(d.a, w.a) && near(d.b, w.b)) || (near(d.a, w.b) && near(d.b, w.a))));
   for (const [i, w] of s.walls.entries()) {
-    if (bake?.has("chain") && CORNER_WALLS.includes(i)) continue;
+    if (CHAIN_WALLS.has(i) && CHAINS.some((c, ci) => (c.walls as readonly number[]).includes(i) && bake?.has(`chain${ci}`))) continue;
     if (!drone && w.side === "exit-door" && isExitDoor(w)) {
       doors.push({ i, r: run(w.a, w.b, m), h: w.heightM, t: w.thicknessM });
       continue;
     }
     const up = drone ? undefined : bake?.get(`w${i}u`);
     if (up) {
-      pieces.push({ key: `w${i}`, ref: `structure.walls[${i}]`, r: run(w.a, w.b, m), y0: 0, y1: up.y0, t: w.thicknessM });
-      pieces.push({ key: `w${i}u`, ref: `structure.walls[${i}]`, r: run(w.a, w.b, m), y0: up.y0, y1: w.heightM, t: w.thicknessM });
+      const r = up.seg ? run(up.seg[0], up.seg[1], m) : run(w.a, w.b, m);
+      pieces.push({ key: `w${i}`, ref: `structure.walls[${i}]`, r, y0: 0, y1: up.y0, t: w.thicknessM });
+      pieces.push({ key: `w${i}u`, ref: `structure.walls[${i}]`, r, y0: up.y0, y1: w.heightM, t: w.thicknessM });
       continue;
     }
     const seg = drone ? undefined : bake?.get(`w${i}`)?.seg;
@@ -1083,18 +1110,20 @@ export const Building = ({ data, mode }: Props) => {
         <mesh geometry={bake.get("prismFront")!.geo} material={bake.get("prismFront")!.mats[0]} {...debug({ what: "입구 직육면체·삼각기둥 전면 (메탈, row당 20줄 중 한 줄 걸러 음각 — 노멀맵)", source: "임의", ref: ENTRANCE_REFS, component: "Building.tsx", note: "user request; stripe count ~20, colours and metalness are placeholders" })} />
       )}
       {bake?.get("shutter")?.runs?.map((r, k) => (
-        <mesh key={`lintel${k}`} position={[r.cx, bake.get("shutter")!.y0 - (SHUTTER_LINTEL_SLATS * SHUTTER_SLAT_M) / 2, r.cz]} rotation={[0, r.angle, 0]} {...debug({ what: "화물출입구 셔터 상단 시멘트 인방", source: "임의", ref: `structure.openings[${[...SHUTTER_OPENINGS][k]}]`, component: "Building.tsx", note: "user: 셔터 줄무늬 3개 높이, 약간 돌출; overhang/colour placeholders" })}>
+        <mesh key={`lintel${k}`} position={[r.cx, bake.get("shutter")!.y0 - (SHUTTER_LINTEL_SLATS * SHUTTER_SLAT_M) / 2, r.cz]} rotation={[0, r.angle, 0]} {...debug({ what: "화물출입구 셔터 상단 시멘트 인방", source: "임의", ref: `structure.openings[${bake.get("shutter")!.ois?.[k]}]`, component: "Building.tsx", note: "user: 셔터 줄무늬 3개 높이, 약간 돌출; overhang/colour placeholders" })}>
           <boxGeometry args={[r.len, SHUTTER_LINTEL_SLATS * SHUTTER_SLAT_M, 0.4 + 2 * SHUTTER_LINTEL_OUT_M]} />
           <meshStandardMaterial color={SHUTTER_LINTEL_GREY} roughness={0.95} />
         </mesh>
       ))}
       {bake?.get("shutter")?.runs?.map((r, k) => (
-        <mesh key={`shutter${k}`} position={[r.cx, bake.get("shutter")!.y0 / 2, r.cz]} rotation={[0, r.angle, 0]} material={bake.get("shutter")!.mats[0]} {...debug({ what: "화물출입구 셔터", source: "임의", ref: `structure.openings[${[...SHUTTER_OPENINGS][k]}]`, component: "Building.tsx", note: "user: 황토 타일 아래에서 1칸까지; slat pitch/depth/colour placeholders" })}>
+        <mesh key={`shutter${k}`} position={[r.cx, bake.get("shutter")!.y0 / 2, r.cz]} rotation={[0, r.angle, 0]} material={bake.get("shutter")!.mats[0]} {...debug({ what: "화물출입구 셔터", source: "임의", ref: `structure.openings[${bake.get("shutter")!.ois?.[k]}]`, component: "Building.tsx", note: "user: 황토 타일 아래에서 1칸까지; slat pitch/depth/colour placeholders" })}>
           <boxGeometry args={[r.len, bake.get("shutter")!.y0, SHUTTER_T_M]} />
         </mesh>
       ))}
-      {bake?.get("chain")?.geo && (
-        <mesh geometry={bake.get("chain")!.geo} material={bake.get("chain")!.mats} {...debug({ what: "홀1 끝 벽 (walls[59..67] 병합)", source: "CAD", ref: "structure.walls[59..67]", component: "Building.tsx", note: "one mitered mesh so the corners neither overlap nor flicker; texture baked" })} />
+      {CHAINS.map(({ walls }, ci) =>
+        bake?.get(`chain${ci}`)?.geo ? (
+          <mesh key={`chain${ci}`} geometry={bake.get(`chain${ci}`)!.geo} material={bake.get(`chain${ci}`)!.mats} {...debug({ what: ci === 0 ? "홀1 끝 벽 (walls[59..67] 병합)" : "홀5 끝 벽 (walls[15..28] 병합)", source: "CAD", ref: `structure.walls[${walls[walls.length - 1]}..${walls[0]}]`, component: "Building.tsx", note: "one mitered mesh so the corners neither overlap nor flicker; texture baked" })} />
+        ) : null,
       )}
       {pieces.map(({ key, r, y0, y1, t, ref, ext }) => (
         <mesh

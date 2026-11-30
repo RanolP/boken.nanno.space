@@ -362,7 +362,7 @@ body { background: var(--bg); color: var(--fg); }
 .mouse-mode { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fffe; font: inherit; font-size: 13px; color: var(--fg); cursor: pointer; }
 .mouse-mode svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .mouse-mode[aria-pressed="true"] { background: var(--fg); color: #fff; border-color: var(--fg); }
-.road-help .road-help-mouse-only { margin: 0 0 14px; background: none; box-shadow: inset 0 0 0 1px #8fa4ff; color: #fff; padding: 10px 0; }
+.road-help .road-help-mouse-only { margin-top: 8px; background: none; box-shadow: inset 0 0 0 1px #8fa4ff; color: #fff; padding: 10px 0; }
 .road-help .road-help-mouse-only:hover { background: #3b5bdb55; }
 .mouse-pad { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 12px; background: #14161ccc; box-shadow: 0 0 0 1px #5b4fd6, 0 4px 12px #0004; }
 .mouse-pad-row { display: flex; gap: 8px; }

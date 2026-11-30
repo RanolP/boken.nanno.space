@@ -67,7 +67,8 @@ let roadHelpShown = false;
  * Road-view tutorial modal: opens once per visit when `media` matches (keyboard help for a mouse, touch help for a
  * finger), unless its "다음엔 보여주지 않기" box was ticked before (remembered under `storageKey`).
  */
-const HelpDialog = ({ storageKey, media, className, children }: { storageKey: string; media: string; className?: string; children: ReactNode }) => {
+/** `footer` goes below the 확인 button. */
+const HelpDialog = ({ storageKey, media, className, children, footer }: { storageKey: string; media: string; className?: string; children: ReactNode; footer?: ReactNode }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const skip = useRef<HTMLInputElement>(null);
   const mouseOnly = useMouseOnly();
@@ -102,6 +103,7 @@ const HelpDialog = ({ storageKey, media, className, children }: { storageKey: st
       <button type="button" onClick={() => dialog.current?.close()}>
         확인
       </button>
+      {footer}
     </dialog>
   );
 };
@@ -184,7 +186,25 @@ const PANO_DOTS = (() => {
 
 const RoadHelp = () => (
     <>
-    <HelpDialog storageKey="boken.roadHelp.hidden" media="(pointer: fine)">
+    <HelpDialog
+      storageKey="boken.roadHelp.hidden"
+      media="(pointer: fine)"
+      footer={
+        <>
+          {/* No keyboard (eye-tracking or head mouse): one click here switches to on-screen buttons and never captures the mouse. */}
+          <button
+            type="button"
+            className="road-help-mouse-only"
+            onClick={(e) => {
+              setMouseOnly(true);
+              e.currentTarget.closest("dialog")?.close();
+            }}
+          >
+            키보드 없이 마우스만 쓰기 / Use without a keyboard
+          </button>
+        </>
+      }
+    >
       <div className="road-help-main">
       <div className="kb" style={{ "--u": `${KB_U}px` } as CSSProperties} aria-label="W A S D 이동, Shift 달리기, Space 점프, Esc 나가기">
         {KB_KEYS.map((k) => (
@@ -248,17 +268,6 @@ const RoadHelp = () => (
         </g>
       </svg>
       </div>
-      {/* No keyboard (eye-tracking or head mouse): one click here switches to on-screen buttons and never captures the mouse. */}
-      <button
-        type="button"
-        className="road-help-mouse-only"
-        onClick={(e) => {
-          setMouseOnly(true);
-          e.currentTarget.closest("dialog")?.close();
-        }}
-      >
-        키보드 없이 마우스만 쓰기 / Use without a keyboard
-      </button>
     </HelpDialog>
     <TouchHelp />
     </>

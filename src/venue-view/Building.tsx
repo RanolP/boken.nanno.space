@@ -87,16 +87,16 @@ const SHUTTER_LINTEL_GREY = "#a5a29b";
 /** User sketch #5 (entrance elevation + plan): two right-triangle prisms at each ENTRANCES opening, one per ochre row in ENTRANCE_PRISM_ROWS
  * (row 0 = lowest above the door band; 1 = the row right above the opening, 5 = the top grey row). Plan: right angle at the opening's left end
  * on the hall-side face, one leg along the wall to a tile joint past the opening's right end, the other leg into the hall.
- * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). `label` is the hall number on the panel; `dir` is the way the box runs along the wall from the prism's right angle (+1 = +x). */
+ * Depth and the overrun are read off the sketch's proportions (placeholders, no drawing source). `label` is the hall number on the panel. */
 const ENTRANCES = [
-  { opening: 1, label: "1", dir: 1 },
+  { opening: 1, label: "1" },
   // User: Halls 2-4's entrances in Hall 1's style, on each bay's middle opening: the drawing's canopy over each bay is Hall 1's shifted by whole halls.
-  { opening: 3, label: "2", dir: 1 },
-  { opening: 6, label: "3", dir: 1 },
-  { opening: 9, label: "4", dir: 1 },
-  // User: Hall 5 "with respect of corner CAD": the drawing has no canopy there, but its opening stands as far from the building corner as Hall 1's,
-  // on the other side, so it is Hall 1 mirrored: the prism leg runs toward the corner (+x) and the box back toward the hall's middle (-x).
-  { opening: 13, label: "5", dir: -1 },
+  { opening: 3, label: "2" },
+  { opening: 6, label: "3" },
+  { opening: 9, label: "4" },
+  // The drawing has no canopy over Hall 5's bay, but KINTEX's official Hall 5 photos (exhibition_facility_hall5_slide1/8.jpg) show the same
+  // box as Hall 1's, the same way round: box left of the doors seen from the hall, the "5" panel at its right end.
+  { opening: 13, label: "5" },
 ];
 const ENTRANCE_REFS = ENTRANCES.map(({ opening }) => `structure.openings[${opening}]`).join(", ");
 // User: the upper prism moved down one row (was 5, the grey top row).
@@ -430,7 +430,7 @@ export const Building = ({ data, mode }: Props) => {
       if (e) e.seg = [a0, w0.b];
     }
     // Entrance prisms (sketch #5). User: they stand on the hall side (inside, -z of the lobby wall line), not the lobby.
-    const ents = ENTRANCES.flatMap(({ opening, label, dir }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, dir, k }] : []));
+    const ents = ENTRANCES.flatMap(({ opening, label }, k) => (s.openings[opening] ? [{ op: s.openings[opening], label, k }] : []));
     if (ents.length) {
       const t = 0.4;
       // Snap the far end to a tile joint: joints sit at u = shift + k * tileW, u measured from originU along +x.
@@ -445,13 +445,12 @@ export const Building = ({ data, mode }: Props) => {
       const frontEnds: { x: number; z: number; ya: number; yb: number; n: number; sx: number }[] = [];
       // Box length along the wall, set on Hall 1's entrance (against walls[2]); later entrances repeat it.
       let boxLen: number | undefined;
-      const spans = ents.map(({ op, label, dir, k: key }) => {
+      const spans = ents.map(({ op, label, k: key }) => {
         // User: mirrored left-right (sketch is seen from the hall): right angle at the opening's +x end, the wall leg runs to -x past its other end.
-        // (Hall 5, dir -1, is the mirror image: right angle at the -x end, the leg runs to +x.)
-        const x0 = (dir > 0 ? Math.max(op.a[0], op.b[0]) : Math.min(op.a[0], op.b[0])) * m;
-        const target = (dir > 0 ? Math.min(op.a[0], op.b[0]) : Math.max(op.a[0], op.b[0])) * m - dir * ENTRANCE_PRISM_OVERRUN_M;
+        const x0 = Math.max(op.a[0], op.b[0]) * m;
+        const target = Math.min(op.a[0], op.b[0]) * m - ENTRANCE_PRISM_OVERRUN_M;
         // User: end point moved one tile left as seen from the hall (+x).
-        const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + dir * tileW;
+        const x1 = originU + shift + Math.round((target - originU - shift) / tileW) * tileW + tileW;
         const zf = op.a[1] * m - t / 2;
         // User: the two boxes are one -- the rows between them are filled, so a single box spans the lowest to the highest prism row; the prisms stay two.
         {
@@ -461,7 +460,7 @@ export const Building = ({ data, mode }: Props) => {
           const xe = originU + shift + (Math.floor((w2x - originU - shift) / tileW) - ENTRANCE_BOX_TILES + 2) * tileW;
           // User: "너비 절반만 오른쪽으로" = the box keeps its start and is cut to half that length (its far end moves right in hall view, -x).
           boxLen ??= (xe - x0) / 2 - Math.sign(xe - x0) * 4 * tileW; // User: "4칸만 더 줄여봐" = 4 more tiles shorter.
-          const xeHalf = x0 + dir * Math.abs(boxLen);
+          const xeHalf = x0 + boxLen;
           const zb = zf - ENTRANCE_PRISM_DEPTH_M;
           const Q = [[x0, zf], [x0, zb], [xeHalf, zb], [xeHalf, zf]];
           tri([[Q[0][0], yb, Q[0][1]], [Q[1][0], yb, Q[1][1]], [Q[2][0], yb, Q[2][1]]]);
@@ -509,7 +508,7 @@ export const Building = ({ data, mode }: Props) => {
             // User: it is a panel, so it has a little depth: a slab ENTRANCE_PANEL_THICK_M thick standing on the striped face.
             // Group 0 = hall-facing face (textured), group 1 = the four edges (plain paint colour); the back touches the box and is never seen.
             const zf2 = zb - ENTRANCE_PANEL_THICK_M;
-            const x2 = x0 + dir * side;
+            const x2 = x0 + side;
             const pgeo = new THREE.BufferGeometry();
             pgeo.setAttribute("position", new THREE.Float32BufferAttribute([
               x0, ya, zf2, x2, ya, zf2, x2, yb, zf2, x0, yb, zf2,
@@ -524,8 +523,8 @@ export const Building = ({ data, mode }: Props) => {
             pgeo.computeVertexNormals();
             // User: vertical linear gradient (top = ENTRANCE_PANEL_COLOR, bottom = a washed-out version) and a big hall number with a little padding,
             // baked into one face texture (surface and text are one texture, never separate layers).
-            // Seen from the hall, +x is on the viewer's left, so U runs from the panel's +x edge (u = 0) to its -x edge (u = 1) to keep the text unmirrored.
-            pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([...(dir > 0 ? [1, 0, 0, 0, 0, 1, 1, 1] : [0, 0, 1, 0, 1, 1, 0, 1]), ...new Array(32).fill(0)], 2));
+            // Seen from the hall, +x is on the viewer's left, so U runs from x0 + side (u = 0) to x0 (u = 1) to keep the text unmirrored.
+            pgeo.setAttribute("uv", new THREE.Float32BufferAttribute([1, 0, 0, 0, 0, 1, 1, 1, ...new Array(32).fill(0)], 2));
             const PX = 512;
             const pc = document.createElement("canvas");
             pc.width = PX;

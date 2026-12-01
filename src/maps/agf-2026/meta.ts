@@ -81,6 +81,14 @@ export const meta: MapMeta = {
         "Pegasus 2025 원본 STL을 웹 로드뷰용 GLB로 경량화·메탈릭 재질 적용해 A02 LS 페가수스 포토존 조형물로 사용했습니다. / Decimated from the original Pegasus 2025 STL to GLB with a liquid-silver metallic finish for Booth A02's LS Pegasus photo zone.",
     },
     {
+      what: "브라운더스트2 공식 로고·AGF 2026 부스 조감도·캐릭터 일러스트 (A12 부스) / BROWNDUST2 official logo, AGF 2026 booth render & character art (Booth A12)",
+      holder: "NEOWIZ / GAMFS N inc.",
+      source_url: "https://x.com/BROWNDUST2_KR/status/2123658913665167560",
+      license_or_terms: "© NEOWIZ & GAMFS N inc. All rights reserved.",
+      usage_note:
+        "공식 3D 조감도의 후면 벽면 일러스트·무대 LED 화면과 공개 이미지의 캐릭터 일러스트를 로드뷰 A12 크리스마스 타운 부스의 벽면·LED·천장 현수막·시크릿 룸 액자 재현에 사용했습니다. / Cropped from the official booth render and announcement art to reproduce Booth A12's mural wall, stage LED, ceiling banner and secret-room frames in road view.",
+    },
+    {
       what: "파레이돌리아 공식 로고·캐릭터 일러스트·키 비주얼 (A14 부스) / Fareidolia official logos, character art & key visuals (Booth A14)",
       holder: "NEXON Korea Corporation / NEXON Games Co., Ltd.",
       source_url: "https://fareidolia.nexon.com/events/2026/12/AGF2026",
